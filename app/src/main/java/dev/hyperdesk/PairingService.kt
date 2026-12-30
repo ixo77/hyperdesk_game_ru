@@ -48,7 +48,7 @@ class PairingService : Service() {
         running = true
         started = SystemClock.uptimeMillis()
         getSystemService(NotificationManager::class.java)
-            .createNotificationChannel(NotificationChannel(CHANNEL, "Настройка", NotificationManager.IMPORTANCE_HIGH))
+            .createNotificationChannel(NotificationChannel(CHANNEL, Str.s("Setup", "Настройка"), NotificationManager.IMPORTANCE_HIGH))
         Adb.watchPairingPort(this)
         startForeground(ID, build(text()), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         handler.post(tick)
@@ -66,13 +66,13 @@ class PairingService : Service() {
     private fun done() = ShellClient.connected && Sys.canWrite(this) && Sys.flagsOn(this)
 
     private fun text(): String = when {
-        done() -> "Настройка завершена. HyperDesk готов к работе."
+        done() -> Str.s("Setup finished. HyperDesk is ready.",  "Настройка завершена. HyperDesk готов к работе.")
         Adb.working && Adb.status.isNotEmpty() -> Adb.status
-        Adb.working -> "Завершаем настройку…"
-        Adb.status.startsWith("Не удалось сопрячься") || Adb.needsSecurityToggle -> Adb.status
+        Adb.working -> Str.s("Finishing setup…",  "Завершаем настройку…")
+        Adb.status.startsWith(Str.s("Pairing failed", "Не удалось сопрячься")) || Adb.needsSecurityToggle -> Adb.status
         Adb.steps.any { it.state == 3 } -> Adb.status
-        Adb.pairingPort > 0 -> "Диалог сопряжения найден. Введите шестизначный код ниже."
-        else -> "Откройте «Беспроводная отладка» и нажмите «Сопряжение устройства с кодом сопряжения». Держите этот диалог открытым."
+        Adb.pairingPort > 0 -> Str.s("Pairing dialog found. Enter the six-digit code below.",  "Диалог сопряжения найден. Введите шестизначный код ниже.")
+        else -> Str.s("Open Wireless debugging and tap “Pair device with pairing code”. Keep that dialog open.",  "Откройте «Беспроводная отладка» и нажмите «Сопряжение устройства с кодом сопряжения». Держите этот диалог открытым.")
     }
 
     private val tick = object : Runnable {
@@ -101,7 +101,7 @@ class PairingService : Service() {
         )
         val b = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_launcher)
-            .setContentTitle("Настройка HyperDesk")
+            .setContentTitle(Str.s("HyperDesk setup", "Настройка HyperDesk"))
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
             .setOngoing(true)
@@ -112,9 +112,9 @@ class PairingService : Service() {
                 this, 1, Intent(this, PairingReceiver::class.java).setAction(ACTION_REPLY),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
             )
-            val input = RemoteInput.Builder(KEY_CODE).setLabel("Шестизначный код сопряжения").build()
+            val input = RemoteInput.Builder(KEY_CODE).setLabel(Str.s("Six-digit pairing code",  "Шестизначный код сопряжения")).build()
             b.addAction(
-                Notification.Action.Builder(null, "Введите код сопряжения", reply).addRemoteInput(input).build(),
+                Notification.Action.Builder(null, Str.s("Enter pairing code",  "Введите код сопряжения"), reply).addRemoteInput(input).build(),
             )
         }
         return b.build()
@@ -129,8 +129,8 @@ class PairingReceiver : BroadcastReceiver() {
         val code = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(PairingService.KEY_CODE)?.toString().orEmpty().filter(Char::isDigit)
         val port = Adb.pairingPort
         when {
-            code.length != 6 -> Adb.note("Код сопряжения состоит из шести цифр. Попробуйте снова.")
-            port <= 0 -> Adb.note("Сначала откройте «Сопряжение устройства с кодом сопряжения», затем введите код, пока этот диалог открыт.")
+            code.length != 6 -> Adb.note(Str.s("The pairing code has six digits. Try again.",  "Код сопряжения состоит из шести цифр. Попробуйте снова."))
+            port <= 0 -> Adb.note(Str.s("Open “Pair device with pairing code” first, then enter the code while that dialog is showing.", "Сначала откройте «Сопряжение устройства с кодом сопряжения», затем введите код, пока этот диалог открыт."))
             else -> Adb.pair(ctx, port, code)
         }
     }

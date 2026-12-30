@@ -63,13 +63,13 @@ object Big {
     data class Cat(val id: String, val name: String)
 
     val base = listOf(
-        Cat("all", "Все"),
-        Cat("fav", "♥ Избранное"),
-        Cat("games", "Игры"),
-        Cat("emu", "Эмуляторы"),
-        Cat("pc", "ПК-игры"),
-        Cat("media", "Медиа"),
-        Cat("service", "Сервисы"),
+        Cat("all", Str.s("All", "Все")),
+        Cat("fav", Str.s("♥ Favorites", "♥ Избранное")),
+        Cat("games", Str.s("Games", "Игры")),
+        Cat("emu", Str.s("Emulators", "Эмуляторы")),
+        Cat("pc", Str.s("PC games", "ПК-игры")),
+        Cat("media", Str.s("Media", "Медиа")),
+        Cat("service", Str.s("Services", "Сервисы")),
     )
 
     fun userCats(): List<Cat> = Prefs.bigCats.split(',').filter { it.contains(':') }.mapNotNull {
@@ -95,10 +95,10 @@ object Big {
     }
 
     fun modeName(mode: String) = when (mode) {
-        "max" -> "Развёрнутое"
-        "fs" -> "Полный экран"
-        "soft" -> "Мягкий полный"
-        else -> "Обычное окно"
+        "max" -> Str.s("Maximized", "Развёрнутое")
+        "fs" -> Str.s("Full screen",  "Полный экран")
+        "soft" -> Str.s("Soft full", "Мягкий полный")
+        else -> Str.s("Normal window", "Обычное окно")
     }
 
     val launchCodes = listOf("", "max", "fs", "soft")
@@ -186,7 +186,7 @@ private fun BigHeader(desk: Desk, m: Metrics) {
             HeaderChip(desk, "🖥 Desktop", false, m) { desk.exitBigMode() }
         }
         Spacer(Modifier.weight(1f))
-        HeaderChip(desk, "⚙ Настройки приложений", false, m) { desk.openSettingsOverlay() }
+        HeaderChip(desk, Str.s("⚙ App settings", "⚙ Настройки приложений"), false, m) { desk.openSettingsOverlay() }
         Row(
             Modifier.clip(RoundedCornerShape(m.d(999))).background(Color(0xFF0E1322))
                 .border(m.d(1), BC.stroke, RoundedCornerShape(m.d(999))).padding(horizontal = m.d(12), vertical = m.d(7)),
@@ -249,7 +249,7 @@ private fun BigRail(desk: Desk, m: Metrics) {
                 .mouseClick { desk.openAddCat() }
                 .padding(vertical = m.d(9)),
             horizontalArrangement = Arrangement.Center,
-        ) { Label("＋ Новая категория", m.s(12), BC.dim) }
+        ) { Label(Str.s("＋ New category", "＋ Новая категория"), m.s(12), BC.dim) }
     }
 }
 
@@ -263,7 +263,7 @@ private fun BigGrid(desk: Desk, m: Metrics, modifier: Modifier) {
                 contentAlignment = Alignment.Center,
             ) {
                 Label(
-                    "В этой категории пока пусто. Создай свою категорию или назначь приложения в настройках (Start).",
+                    Str.s("This category is empty. Create your own category or assign apps in settings (Start).", "В этой категории пока пусто. Создай свою категорию или назначь приложения в настройках (Start)."),
                     m.s(14), BC.dim, align = TextAlign.Center, maxLines = 3,
                 )
             }
@@ -333,7 +333,7 @@ private fun BigTile(desk: Desk, app: AppEntry, m: Metrics, modifier: Modifier, s
             Box(
                 Modifier.align(Alignment.TopEnd).padding(m.d(7)).clip(RoundedCornerShape(m.d(6)))
                     .background(Color(0xCC0A0E18)).padding(horizontal = m.d(6), vertical = m.d(3)),
-            ) { Label("● запущено", m.s(10), BC.ok) }
+            ) { Label(Str.s("● running", "● запущено"), m.s(10), BC.ok) }
         }
     }
 }
@@ -350,15 +350,15 @@ private fun BigHero(desk: Desk, app: AppEntry, m: Metrics, sel: Boolean) {
         Image(app.icon, null, Modifier.size(m.d(64)))
         Spacer(Modifier.width(m.d(16)))
         Column {
-            Label("ПРОДОЛЖИТЬ", m.s(11), BC.accent2, FontWeight.Bold)
+            Label(Str.s("CONTINUE", "ПРОДОЛЖИТЬ"), m.s(11), BC.accent2, FontWeight.Bold)
             Label(app.label, m.s(24), Color.White, FontWeight.Bold)
-            Label("${Big.modeName(Prefs.launchMode(app.pkg))} · геймпад ✓", m.s(12), BC.dim)
+            Label(Str.s("${Big.modeName(Prefs.launchMode(app.pkg))} · gamepad ✓", "${Big.modeName(Prefs.launchMode(app.pkg))} · геймпад ✓"), m.s(12), BC.dim)
         }
         Spacer(Modifier.weight(1f))
         Box(
             Modifier.clip(RoundedCornerShape(m.d(10))).background(BC.accent)
                 .padding(horizontal = m.d(20), vertical = m.d(11)),
-        ) { Label("▶ Играть (A)", m.s(14), Color.White, FontWeight.SemiBold) }
+        ) { Label(Str.s("▶ Play (A)", "▶ Играть (A)"), m.s(14), Color.White, FontWeight.SemiBold) }
     }
 }
 
@@ -376,10 +376,10 @@ private fun BigSettingsPage(desk: Desk, m: Metrics) {
                 Modifier.clip(RoundedCornerShape(m.d(10))).background(Color(0xFF131A2C))
                     .border(m.d(1), BC.stroke, RoundedCornerShape(m.d(10)))
                     .mouseClick { desk.bigCloseOverlay() }.padding(horizontal = m.d(14), vertical = m.d(8)),
-            ) { Label("← Назад", m.s(13), BC.text) }
+            ) { Label(Str.s("← Back", "← Назад"), m.s(13), BC.text) }
             Column {
-                Label("Настройки приложений", m.s(20), Color.White, FontWeight.Bold)
-                Label("${apps.size} приложений · A — изменить · B — назад", m.s(11), BC.dim)
+                Label(Str.s("App settings", "Настройки приложений"), m.s(20), Color.White, FontWeight.Bold)
+                Label(Str.s("${apps.size} apps · A — edit · B — back", "${apps.size} приложений · A — изменить · B — назад"), m.s(11), BC.dim)
             }
         }
         val listState = rememberLazyListState()
@@ -403,8 +403,8 @@ private fun BigSettingsPage(desk: Desk, m: Metrics) {
                     Image(a.icon, null, Modifier.size(m.d(30)))
                     Label(a.label, m.s(14), BC.text, modifier = Modifier.weight(1f), maxLines = 1)
                     Chip(Big.modeName(Prefs.launchMode(a.pkg)), BC.accent2, m)
-                    Chip(Big.cats().firstOrNull { it.id == Prefs.category(a.pkg) }?.name ?: "Без категории", BC.dim, m)
-                    Chip(if (Prefs.favorite(a.pkg)) "♥ в избранном" else "♡ избранное", if (Prefs.favorite(a.pkg)) Color(0xFFFF8FA3) else BC.dim, m)
+                    Chip(Big.cats().firstOrNull { it.id == Prefs.category(a.pkg) }?.name ?: Str.s("No category", "Без категории"), BC.dim, m)
+                    Chip(if (Prefs.favorite(a.pkg)) Str.s("♥ favorited", "♥ в избранном") else Str.s("♡ favorite", "♡ избранное"), if (Prefs.favorite(a.pkg)) Color(0xFFFF8FA3) else BC.dim, m)
                 }
             }
         }
@@ -426,7 +426,7 @@ private fun Chip(text: String, color: Color, m: Metrics) {
 private fun BigAppSettings(desk: Desk, m: Metrics) {
     val app = Apps.all.firstOrNull { it.pkg == desk.bigSettingsFor } ?: return
     val mode = Prefs.launchMode(app.pkg)
-    val cat = Big.cats().firstOrNull { it.id == Prefs.category(app.pkg) }?.name ?: "Без категории"
+    val cat = Big.cats().firstOrNull { it.id == Prefs.category(app.pkg) }?.name ?: Str.s("No category", "Без категории")
     Box(Modifier.fillMaxSize().background(Color(0xCC05070C)), contentAlignment = Alignment.Center) {
         val shape = RoundedCornerShape(m.d(18))
         Column(
@@ -436,18 +436,18 @@ private fun BigAppSettings(desk: Desk, m: Metrics) {
                 Image(app.icon, null, Modifier.size(m.d(44)))
                 Spacer(Modifier.width(m.d(14)))
                 Column {
-                    Label("Настройки: ${app.label}", m.s(19), Color.White, FontWeight.Bold)
-                    Label("Хранится per-package: режим запуска — lm:<pkg>, категория — cat:<pkg>", m.s(11), BC.dim)
+                    Label(Str.s("Settings: ${app.label}", "Настройки: ${app.label}"), m.s(19), Color.White, FontWeight.Bold)
+                    Label(Str.s("Stored per-package: launch mode — lm:<pkg>, category — cat:<pkg>", "Хранится per-package: режим запуска — lm:<pkg>, категория — cat:<pkg>"), m.s(11), BC.dim)
                 }
             }
             Spacer(Modifier.height(m.d(16)))
-            SettingRow(desk, 0, "Режим запуска", "‹  $mode  ›", m)
-            SettingRow(desk, 1, "Категория", "‹  $cat  ›", m)
-            SettingRow(desk, 2, "Избранное", if (Prefs.favorite(app.pkg)) "♥ да" else "♡ нет", m)
+            SettingRow(desk, 0, Str.s("Launch mode", "Режим запуска"), "‹  $mode  ›", m)
+            SettingRow(desk, 1, Str.s("Category", "Категория"), "‹  $cat  ›", m)
+            SettingRow(desk, 2, Str.s("Favorites", "Избранное"), if (Prefs.favorite(app.pkg)) Str.s("♥ yes", "♥ да") else Str.s("♡ no", "♡ нет"), m)
             Spacer(Modifier.height(m.d(14)))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(m.d(8)), verticalAlignment = Alignment.CenterVertically) {
-                Label("← → изменить · A переключить · B назад", m.s(11), BC.dim, modifier = Modifier.weight(1f))
-                Pill("Готово") { desk.bigCloseOverlay() }
+                Label(Str.s("← → edit · A switch · B back", "← → изменить · A переключить · B назад"), m.s(11), BC.dim, modifier = Modifier.weight(1f))
+                Pill(Str.s("Finish",  "Готово")) { desk.bigCloseOverlay() }
             }
         }
     }
@@ -480,12 +480,12 @@ private fun BigSwitcher(desk: Desk, m: Metrics) {
         Column(
             Modifier.width(m.d(700)).clip(shape).background(BC.panel).border(m.d(1), BC.stroke, shape).padding(m.d(22)),
         ) {
-            Label("Переключатель приложений", m.s(19), Color.White, FontWeight.Bold)
-            Label("← → выбор · A переключиться · Y закрыть · B назад", m.s(11), BC.dim)
+            Label(Str.s("App switcher", "Переключатель приложений"), m.s(19), Color.White, FontWeight.Bold)
+            Label(Str.s("← → select · A switch · Y close · B back", "← → выбор · A переключиться · Y закрыть · B назад"), m.s(11), BC.dim)
             Spacer(Modifier.height(m.d(14)))
             if (list.isEmpty()) {
                 Box(Modifier.fillMaxWidth().height(m.d(120)), contentAlignment = Alignment.Center) {
-                    Label("Нет запущенных приложений", m.s(14), BC.dim)
+                    Label(Str.s("No running apps", "Нет запущенных приложений"), m.s(14), BC.dim)
                 }
             } else {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(m.d(12))) {
@@ -508,7 +508,7 @@ private fun BigSwitcher(desk: Desk, m: Metrics) {
             }
             Spacer(Modifier.height(m.d(14)))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                Pill("Назад") { desk.bigCloseOverlay() }
+                Pill(Str.s("Back",  "Назад")) { desk.bigCloseOverlay() }
             }
         }
     }
@@ -524,8 +524,8 @@ private fun BigGuide(desk: Desk, m: Metrics) {
         Column(
             Modifier.width(m.d(430)).clip(shape).background(BC.panel).border(m.d(1), BC.stroke, shape).padding(m.d(20)),
         ) {
-            Label("Меню (Guide)", m.s(19), Color.White, FontWeight.Bold)
-            Label("центральная кнопка Home/Guide на геймпаде", m.s(11), BC.dim)
+            Label(Str.s("Menu (Guide)", "Меню (Guide)"), m.s(19), Color.White, FontWeight.Bold)
+            Label(Str.s("the central Home/Guide button on the gamepad", "центральная кнопка Home/Guide на геймпаде"), m.s(11), BC.dim)
             Spacer(Modifier.height(m.d(12)))
             items.forEachIndexed { i, it ->
                 val foc = i == desk.bigGuideIdx
@@ -558,15 +558,15 @@ fun BigAddCat(desk: Desk) {
                 }
             },
     ) {
-        Label("Новая категория", 18.sp, Color.White, FontWeight.Bold)
+        Label(Str.s("New category", "Новая категория"), 18.sp, Color.White, FontWeight.Bold)
         Spacer(Modifier.height(4.dp))
-        Label("Например: «Roguelike», «Семейные», «На вечер»", 12.sp, BC.dim)
+        Label(Str.s("E.g.: “Roguelike”, “Family”, “Evening”", "Например: «Roguelike», «Семейные», «На вечер»"), 12.sp, BC.dim)
         Spacer(Modifier.height(14.dp))
         Box(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color(0xFF0B101D))
                 .border(1.dp, BC.stroke, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
         ) {
-            if (desk.bigAddText.isEmpty()) Label("Название категории", 15.sp, BC.dim)
+            if (desk.bigAddText.isEmpty()) Label(Str.s("Category name", "Название категории"), 15.sp, BC.dim)
             BasicTextField(
                 desk.bigAddText, { desk.bigAddText = it }, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true,
                 textStyle = TextStyle(color = Color.White, fontSize = 15.sp), cursorBrush = SolidColor(BC.accent),
@@ -574,9 +574,9 @@ fun BigAddCat(desk: Desk) {
         }
         Spacer(Modifier.height(16.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            Pill("Отмена") { desk.closeAddCat() }
+            Pill(Str.s("Cancel", "Отмена")) { desk.closeAddCat() }
             Spacer(Modifier.width(8.dp))
-            Pill("Добавить", accent = true) { desk.bigAddCatCommit() }
+            Pill(Str.s("Add", "Добавить"), accent = true) { desk.bigAddCatCommit() }
         }
     }
 }

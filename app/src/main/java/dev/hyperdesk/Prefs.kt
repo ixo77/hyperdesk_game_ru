@@ -18,6 +18,11 @@ object Prefs {
         }
     }
 
+    /** Interface language: "ru" (default) or "en". */
+    var lang: String
+        get() = sp.getString("lang", "ru") ?: "ru"
+        set(v) = sp.edit().putString("lang", v).apply()
+
     var pinned: List<String>
         get() = (sp.getString("pinned", null) ?: "com.android.chrome,com.android.settings,com.android.fileexplorer,com.mi.android.globalFileexplorer")
             .split(',').filter { it.isNotEmpty() }

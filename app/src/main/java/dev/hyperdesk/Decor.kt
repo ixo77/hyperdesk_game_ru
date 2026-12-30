@@ -777,7 +777,7 @@ class StageView(ctx: Context, private val painter: BarPainter, private val barH:
 
 /** Dark, low-contrast desktop backgrounds built from soft glows. */
 object Wallpaper {
-    val names = listOf("Уголёк", "Аврора", "Графит", "Сумерки")
+    val names = listOf(Str.s("Ember",  "Уголёк"), Str.s("Aurora",  "Аврора"), Str.s("Graphite",  "Графит"), Str.s("Dusk",  "Сумерки"))
 
     val photo: java.io.File get() = java.io.File(Prefs.files, "wallpaper.jpg")
 

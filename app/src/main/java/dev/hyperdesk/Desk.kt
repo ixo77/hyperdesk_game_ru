@@ -138,7 +138,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         // A hair-thin strip along the top edge: pushing the pointer against it offers the way out.
         fsEdge.show(WindowManager.LayoutParams.MATCH_PARENT, dp(2), Gravity.TOP, 0, 0)
         if (!soft) hideSystemNav(true)
-        toast(if (soft) "Мягкий полный экран · Meta+F, F11 или верхний край, чтобы выйти" else "Полноэкранный режим · Meta+F, F11 или верхний край, чтобы выйти")
+        toast(if (soft) Str.s("Soft full screen · Meta+F, F11 or the top edge to leave", "Мягкий полный экран · Meta+F, F11 или верхний край, чтобы выйти") else Str.s("Full screen · Meta+F, F11 or the top edge to leave", "Полноэкранный режим · Meta+F, F11 или верхний край, чтобы выйти"))
         svc.scheduleRefresh(60)
     }
 
@@ -572,7 +572,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         bigCat = "all"; bigZone = "grid"; bigRow = 0; bigCol = 0; bigRailIdx = 0
         bigWin.show(screen.width(), screen.height(), Gravity.TOP or Gravity.LEFT, 0, 0, keepScreenOn = true)
         svc.setGamepadMotion(true)
-        toast("Режим приставки · геймпад: A — запуск, X — свитчер, Guide — меню")
+        toast(Str.s("Console mode · gamepad: A — launch, X — switcher, Guide — menu", "Режим приставки · геймпад: A — запуск, X — свитчер, Guide — меню"))
     }
 
     fun hideBig() {
@@ -608,12 +608,12 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     }
 
     fun bigAddCatCommit() {
-        if (bigAddText.isBlank()) { toast("Введи название категории"); return }
+        if (bigAddText.isBlank()) { toast(Str.s("Enter category name", "Введи название категории")); return }
         Big.add(bigAddText)
         bigAddText = ""
         bigTick++
         closeAddCat()
-        toast("Категория добавлена — назначай приложения в настройках (Start)")
+        toast(Str.s("Category added — assign apps in settings (Start)", "Категория добавлена — назначай приложения в настройках (Start)"))
     }
 
     /** Строки сетки приставки: hero «Продолжить» в «Все», дальше по 5 плиток. */
@@ -746,7 +746,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         val i = cats.indexOfFirst { it.id == bigCat }.coerceAtLeast(0)
         bigCat = cats[(i + d + cats.size) % cats.size].id
         bigRow = 0; bigCol = 0; bigZone = "grid"
-        toast("Категория: " + (cats.firstOrNull { it.id == bigCat }?.name ?: bigCat))
+        toast(Str.s("Category: ", "Категория: ") + (cats.firstOrNull { it.id == bigCat }?.name ?: bigCat))
     }
 
     fun bigFocusedPkg(): String? {
@@ -791,7 +791,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     fun bigOpenSwitcher() {
         val list = bigSwitcherTasks()
-        if (list.isEmpty()) { toast("Нет запущенных приложений"); return }
+        if (list.isEmpty()) { toast(Str.s("No running apps", "Нет запущенных приложений")); return }
         bigSwIdx = list.size - 1
         bigOverlay = "switcher"
     }
@@ -813,13 +813,13 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         close(t)
         val n = bigSwitcherTasks().size
         if (n == 0) bigOverlay = "home" else bigSwIdx = bigSwIdx.coerceIn(0, n - 1)
-        toast("Закрыто: " + (Apps.get(ctx, t.pkg)?.label ?: t.pkg))
+        toast(Str.s("Closed: ", "Закрыто: ") + (Apps.get(ctx, t.pkg)?.label ?: t.pkg))
     }
 
     fun bigCloseTop() {
         val id = bigFocusedPkg() ?: return
         closeApp(id)
-        toast("Закрыто: " + (Apps.get(ctx, id)?.label ?: id))
+        toast(Str.s("Closed: ", "Закрыто: ") + (Apps.get(ctx, id)?.label ?: id))
     }
 
     fun bigOpenAppSettings(pkg: String) {
@@ -839,30 +839,30 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
                 val next = Big.launchCodes[(i + dir + Big.launchCodes.size) % Big.launchCodes.size]
                 Prefs.setLaunchMode(pkg, next)
                 if (next != "fs" && next != "soft") tasks.any { it.pkg == pkg && isFullscreen(it.id) }?.let { if (it) exitFullscreen() }
-                toast("Режим запуска: " + Big.modeName(next))
+                toast(Str.s("Launch mode: ", "Режим запуска: ") + Big.modeName(next))
             }
             1 -> {
                 val cats = Big.cats().filter { it.id != "all" && it.id != "fav" }
                 val cur = cats.indexOfFirst { it.id == Prefs.category(pkg) }
                 val next = cats[(cur + dir + cats.size) % cats.size].id
                 Prefs.setCategory(pkg, next)
-                toast("Категория: " + cats.first { it.id == next }.name)
+                toast(Str.s("Category: ", "Категория: ") + cats.first { it.id == next }.name)
             }
             2 -> {
                 Prefs.setFavorite(pkg, !Prefs.favorite(pkg))
-                toast(if (Prefs.favorite(pkg)) "Добавлено в избранное" else "Убрано из избранного")
+                toast(if (Prefs.favorite(pkg)) Str.s("Added to favorites", "Добавлено в избранное") else Str.s("Removed from favorites", "Убрано из избранного"))
             }
         }
     }
 
     /** Пункты меню Guide: (подпись, действие). */
     fun bigGuide(): List<Pair<String, () -> Unit>> = listOf(
-        "🔄 " + (if (Prefs.bigscreen) "Переключить на Desktop" else "Переключить на BigScreen") to { exitBigMode() },
-        "🗂 Приложения" to { bigOverlay = "home"; bigOpenSwitcher() },
-        "⚙ Настройки приложений…" to { bigOverlay = "settings"; bigSetRow = 0 },
-        "🎮 Настройки геймпада" to { bigOverlay = "home"; toast("Геймпад: GameSir Nova Lite 2 · профиль Xbox") },
-        "🔊 Звук и HDMI" to { bigOverlay = "home"; toast("HDMI: звук на TV, вывод на монитор") },
-        "⏻ Выйти из режима приставки" to { exitBigMode() },
+        "🔄 " + (if (Prefs.bigscreen) Str.s("Switch to Desktop", "Переключить на Desktop") else Str.s("Switch to BigScreen", "Переключить на BigScreen")) to { exitBigMode() },
+        Str.s("🗂 Apps", "🗂 Приложения") to { bigOverlay = "home"; bigOpenSwitcher() },
+        Str.s("⚙ App settings…", "⚙ Настройки приложений…") to { bigOverlay = "settings"; bigSetRow = 0 },
+        Str.s("🎮 Gamepad settings", "🎮 Настройки геймпада") to { bigOverlay = "home"; toast(Str.s("Gamepad: GameSir Nova Lite 2 · Xbox profile", "Геймпад: GameSir Nova Lite 2 · профиль Xbox")) },
+        Str.s("🔊 Sound and HDMI", "🔊 Звук и HDMI") to { bigOverlay = "home"; toast(Str.s("HDMI: audio on TV, output on monitor", "HDMI: звук на TV, вывод на монитор")) },
+        Str.s("⏻ Exit console mode", "⏻ Выйти из режима приставки") to { exitBigMode() },
     )
 
     /** Запуск из приставки: приложение уходит вперёд, лаунчер освобождает экран. */
@@ -908,7 +908,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         hideQuick()
         // Let the panel disappear before the capture.
         ui.postDelayed({
-            ShellClient.request("shot", captureId) { path -> toast(if (path != null) "Скриншот сохранён в Pictures/Screenshots" else "Не удалось сделать скриншот") }
+            ShellClient.request("shot", captureId) { path -> toast(if (path != null) Str.s("Screenshot saved to Pictures/Screenshots",  "Скриншот сохранён в Pictures/Screenshots") else Str.s("Screenshot failed",  "Не удалось сделать скриншот")) }
         }, 250)
     }
 
@@ -928,30 +928,30 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         val t = tasks.firstOrNull { it.pkg == e.pkg }
         val items = ArrayList<MenuItem>()
         if (t != null && helper) {
-            items += MenuItem(if (isMaximized(t.bounds)) "Восстановить размер" else "Развернуть") { toggleMaximize(t) }
-            items += MenuItem("Прикрепить слева") { snap(t, true) }
-            items += MenuItem("Прикрепить справа") { snap(t, false) }
-            items += MenuItem(if (isMinimized(t)) "Показать" else "Свернуть") { if (isMinimized(t)) activate(t) else minimize(t) }
-            items += MenuItem("Новое окно") { newWindow(e.pkg) }
-            items += MenuItem("Перенести на экран телефона") { moveToPhone(t) }
+            items += MenuItem(if (isMaximized(t.bounds)) Str.s("Restore size",  "Восстановить размер") else Str.s("Maximize",  "Развернуть")) { toggleMaximize(t) }
+            items += MenuItem(Str.s("Snap left",  "Прикрепить слева")) { snap(t, true) }
+            items += MenuItem(Str.s("Snap right",  "Прикрепить справа")) { snap(t, false) }
+            items += MenuItem(if (isMinimized(t)) Str.s("Show",  "Показать") else Str.s("Minimize",  "Свернуть")) { if (isMinimized(t)) activate(t) else minimize(t) }
+            items += MenuItem(Str.s("New window",  "Новое окно")) { newWindow(e.pkg) }
+            items += MenuItem(Str.s("Move to phone screen",  "Перенести на экран телефона")) { moveToPhone(t) }
         } else if (t == null) {
-            items += MenuItem("Открыть") { launch(e.pkg) }
+            items += MenuItem(Str.s("Open",  "Открыть")) { launch(e.pkg) }
         }
-        items += MenuItem(if (e.pinned) "Открепить от панели задач" else "Закрепить на панели задач") { togglePin(e.pkg) }
-        if (t != null && helper) items += MenuItem("Закрыть", danger = true) { close(t) }
+        items += MenuItem(if (e.pinned) Str.s("Unpin from taskbar",  "Открепить от панели задач") else Str.s("Pin to taskbar",  "Закрепить на панели задач")) { togglePin(e.pkg) }
+        if (t != null && helper) items += MenuItem(Str.s("Close",  "Закрыть"), danger = true) { close(t) }
         return items
     }
 
     /** Right-click on a title bar: the window's own menu, with every snap layout. */
     fun showWindowMenu(x: Int, y: Int, t: Task) {
         val items = ArrayList<MenuItem>()
-        items += MenuItem(if (isMaximized(t.bounds)) "Восстановить размер" else "Развернуть") { toggleMaximize(t) }
-        items += MenuItem("Полный экран") { toggleFullscreen(t) }
-        items += MenuItem("Свернуть") { minimize(t) }
+        items += MenuItem(if (isMaximized(t.bounds)) Str.s("Restore size",  "Восстановить размер") else Str.s("Maximize",  "Развернуть")) { toggleMaximize(t) }
+        items += MenuItem(Str.s("Full screen",  "Полный экран")) { toggleFullscreen(t) }
+        items += MenuItem(Str.s("Minimize",  "Свернуть")) { minimize(t) }
         for ((name, r) in layouts()) items += MenuItem(name) { rememberNormal(t, t.bounds); place(t, r) }
-        items += MenuItem("Новое окно") { newWindow(t.pkg) }
-        items += MenuItem("Перенести на экран телефона") { moveToPhone(t) }
-        items += MenuItem("Закрыть", danger = true) { close(t) }
+        items += MenuItem(Str.s("New window",  "Новое окно")) { newWindow(t.pkg) }
+        items += MenuItem(Str.s("Move to phone screen",  "Перенести на экран телефона")) { moveToPhone(t) }
+        items += MenuItem(Str.s("Close",  "Закрыть"), danger = true) { close(t) }
         dismissPopup()
         hideTip()
         val w = OverlayWindow(this, focusable = false, onOutside = { dismissPopup() }) { PopupContent(items) { dismissPopup() } }
@@ -978,7 +978,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         try {
             svc.startActivity(intent, opts.toBundle().apply { putInt("android.activity.windowingMode", MODE_WINDOW) })
         } catch (e: Exception) {
-            toast("На телефоне нечем это открыть")
+            toast(Str.s("Nothing on the phone can open that",  "На телефоне нечем это открыть"))
         }
         svc.scheduleRefresh(150)
     }
@@ -1157,9 +1157,9 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     /** Named snap layouts across the width of the work area. */
     private fun layouts(): List<Pair<String, Rect>> = listOf(
-        "Левая половина" to leftHalf(), "Правая половина" to rightHalf(),
-        "Левая треть" to frac(0f, 1 / 3f), "Средняя треть" to frac(1 / 3f, 2 / 3f), "Правая треть" to frac(2 / 3f, 1f),
-        "Левые две трети" to frac(0f, 2 / 3f), "Правые две трети" to frac(1 / 3f, 1f),
+        Str.s("Left half",  "Левая половина") to leftHalf(), Str.s("Right half",  "Правая половина") to rightHalf(),
+        Str.s("Left third",  "Левая треть") to frac(0f, 1 / 3f), Str.s("Middle third",  "Средняя треть") to frac(1 / 3f, 2 / 3f), Str.s("Right third",  "Правая треть") to frac(2 / 3f, 1f),
+        Str.s("Left two thirds",  "Левые две трети") to frac(0f, 2 / 3f), Str.s("Right two thirds",  "Правые две трети") to frac(1 / 3f, 1f),
     )
 
     /** True for maximized and snapped rectangles, which are states rather than sizes worth remembering. */

@@ -11,15 +11,15 @@ object Search {
     private val settings = listOf(
         "Wi-Fi" to Settings.ACTION_WIFI_SETTINGS,
         "Bluetooth" to Settings.ACTION_BLUETOOTH_SETTINGS,
-        "Дисплей" to Settings.ACTION_DISPLAY_SETTINGS,
-        "Звук и громкость" to Settings.ACTION_SOUND_SETTINGS,
-        "Батарея" to Intent.ACTION_POWER_USAGE_SUMMARY,
-        "Приложения" to Settings.ACTION_APPLICATION_SETTINGS,
-        "Хранилище" to Settings.ACTION_INTERNAL_STORAGE_SETTINGS,
-        "Дата и время" to Settings.ACTION_DATE_SETTINGS,
-        "Язык и ввод" to Settings.ACTION_INPUT_METHOD_SETTINGS,
-        "Параметры разработчика" to Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS,
-        "Специальные возможности" to Settings.ACTION_ACCESSIBILITY_SETTINGS,
+        Str.s("Display",  "Дисплей") to Settings.ACTION_DISPLAY_SETTINGS,
+        Str.s("Sound and volume",  "Звук и громкость") to Settings.ACTION_SOUND_SETTINGS,
+        Str.s("Battery",  "Батарея") to Intent.ACTION_POWER_USAGE_SUMMARY,
+        Str.s("Apps",  "Приложения") to Settings.ACTION_APPLICATION_SETTINGS,
+        Str.s("Storage",  "Хранилище") to Settings.ACTION_INTERNAL_STORAGE_SETTINGS,
+        Str.s("Date and time",  "Дата и время") to Settings.ACTION_DATE_SETTINGS,
+        Str.s("Language and keyboard",  "Язык и ввод") to Settings.ACTION_INPUT_METHOD_SETTINGS,
+        Str.s("Developer options",  "Параметры разработчика") to Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS,
+        Str.s("Accessibility",  "Специальные возможности") to Settings.ACTION_ACCESSIBILITY_SETTINGS,
     )
 
     fun results(query: String): List<Result> {
@@ -28,26 +28,26 @@ object Search {
         val out = ArrayList<Result>()
         calc(q)?.let { v ->
             val shown = if (v == Math.rint(v) && kotlin.math.abs(v) < 1e15) v.toLong().toString() else "%.8f".format(v).trimEnd('0').trimEnd('.')
-            out += Result(Icon.Equals, "$q = $shown", "Enter — скопировать") { d ->
+            out += Result(Icon.Equals, "$q = $shown", Str.s("Enter to copy",  "Enter — скопировать")) { d ->
                 d.svc.getSystemService(android.content.ClipboardManager::class.java)
                     .setPrimaryClip(android.content.ClipData.newPlainText("result", shown))
-                d.toast("Скопировано: $shown")
+                d.toast(Str.s("Copied $shown",  "Скопировано: $shown"))
             }
         }
         if (("hyperdesk settings".contains(q, ignoreCase = true) || "настройки hyperdesk".contains(q, ignoreCase = true)) && q.length >= 2) {
-            out += Result(Icon.Gear, "Настройки HyperDesk", "Настройки") { d -> d.launch(d.ctx.packageName) }
+            out += Result(Icon.Gear, Str.s("HyperDesk settings",  "Настройки HyperDesk"), Str.s("Settings",  "Настройки")) { d -> d.launch(d.ctx.packageName) }
         }
         for ((name, action) in settings) {
             if (q.length >= 2 && name.contains(q, ignoreCase = true)) {
-                out += Result(Icon.Gear, name, "Настройки телефона") { d -> d.startOnDesk(Intent(action)) }
+                out += Result(Icon.Gear, name, Str.s("Phone settings",  "Настройки телефона")) { d -> d.startOnDesk(Intent(action)) }
             }
         }
         val looksLikeUrl = !q.contains(' ') && Regex("^[\\w-]+(\\.[\\w-]+)+(/.*)?$").matches(q.removePrefix("https://").removePrefix("http://"))
         if (looksLikeUrl) {
             val url = if (q.startsWith("http")) q else "https://$q"
-            out += Result(Icon.Globe, "Открыть $q", "Сайт") { d -> d.startOnDesk(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+            out += Result(Icon.Globe, Str.s("Open $q",  "Открыть $q"), Str.s("Website",  "Сайт")) { d -> d.startOnDesk(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
         }
-        out += Result(Icon.Globe, "Искать в сети «$q»", "Веб") { d ->
+        out += Result(Icon.Globe, Str.s("Search the web for “$q”",  "Искать в сети «$q»"), Str.s("Web",  "Веб")) { d ->
             d.startOnDesk(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(q))))
         }
         return out
