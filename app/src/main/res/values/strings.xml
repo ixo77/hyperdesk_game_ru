@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="service_description">Draws the taskbar and start menu on an external monitor, tracks open windows there and handles desktop keyboard shortcuts. It does not read or store screen content.</string>
+    <string name="service_description">Рисует панель задач и меню «Пуск» на внешнем мониторе, отслеживает открытые там окна и обрабатывает горячие клавиши рабочего стола. Не читает и не сохраняет содержимое экрана.</string>
 </resources>

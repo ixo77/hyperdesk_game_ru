@@ -127,7 +127,7 @@ class Bridge(private val svc: DeskService, val monitor: Display, private val cha
         ShellClient.createDisplay(s, width, height, dpi) { id ->
             requesting = false
             displayId = id
-            showStatus(if (id <= 0) "HyperDesk could not create its desktop display." else null)
+            showStatus(if (id <= 0) "HyperDesk не удалось создать дисплей рабочего стола." else null)
             changed()
         }
     }
@@ -142,8 +142,8 @@ class Bridge(private val svc: DeskService, val monitor: Display, private val cha
         message?.text = when {
             error != null -> error
             displayId > 0 -> ""
-            !ShellClient.connected -> "HyperDesk is waiting for its window helper.\nOpen HyperDesk on the phone to start it."
-            else -> "Starting the desktop…"
+            !ShellClient.connected -> "HyperDesk ждёт своего помощника окон.\nОткройте HyperDesk на телефоне, чтобы запустить его."
+            else -> "Запуск рабочего стола…"
         }
     }
 }

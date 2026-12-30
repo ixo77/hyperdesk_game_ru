@@ -30,6 +30,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.runtime.Composable
@@ -56,6 +58,15 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 
 object Sys {
     private val FLAGS = listOf("force_desktop_mode_on_external_displays", "enable_freeform_support", "force_resizable_activities")
@@ -188,6 +199,12 @@ class MainActivity : ComponentActivity() {
         var autoTouchpad by remember { mutableStateOf(Prefs.autoTouchpad) }
         var autoKeyboard by remember { mutableStateOf(Prefs.autoKeyboard) }
         var notifications by remember { mutableStateOf(Prefs.notifications) }
+        var modes by remember { mutableStateOf(Prefs.launchModes()) }
+        var bigMode by remember { mutableStateOf(Prefs.bigscreen) }
+        var catTick by remember { mutableStateOf(0) }
+        var fsQuery by remember { mutableStateOf("") }
+        var catQuery by remember { mutableStateOf("") }
+        LaunchedEffect(Unit) { Apps.load(this@MainActivity) }
         var showPair by remember { mutableStateOf(false) }
         var code by remember { mutableStateOf("") }
         var port by remember { mutableStateOf("") }
@@ -195,17 +212,23 @@ class MainActivity : ComponentActivity() {
 
         LaunchedEffect(Unit) {
             while (true) {
-                flags = Sys.flagsOn(this@MainActivity)
-                service = Sys.serviceOn(this@MainActivity)
-                monitor = Sys.monitor(this@MainActivity)?.let { d -> "${d.name} · ${d.mode.physicalWidth}×${d.mode.physicalHeight}" }
-                helper = ShellClient.connected
-                running = DeskService.instance != null
+                // Assign only on change: a new String every tick invalidates the whole screen even when idle.
+                val f = Sys.flagsOn(this@MainActivity)
+                if (f != flags) flags = f
+                val sv = Sys.serviceOn(this@MainActivity)
+                if (sv != service) service = sv
+                val mo = Sys.monitor(this@MainActivity)?.let { d -> "${d.name} · ${d.mode.physicalWidth}×${d.mode.physicalHeight}" }
+                if (mo != monitor) monitor = mo
+                val h = ShellClient.connected
+                if (h != helper) helper = h
+                val r = DeskService.instance != null
+                if (r != running) running = r
                 delay(1000)
             }
         }
         // Android picks a new pairing port every time its pairing dialog opens; fill it in when we see it.
         LaunchedEffect(Adb.pairingPort) { if (Adb.pairingPort > 0) { port = Adb.pairingPort.toString(); showPair = true } }
-        LaunchedEffect(Adb.status) { if (Adb.status.startsWith("Not paired")) showPair = true }
+        LaunchedEffect(Adb.status) { if (Adb.status.startsWith("Нет сопряжения")) showPair = true }
 
         Box(Modifier.fillMaxSize().background(Color(0xFF0D0F12)).systemBarsPadding(), contentAlignment = Alignment.TopCenter) {
             Column(
@@ -215,25 +238,25 @@ class MainActivity : ComponentActivity() {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Label("HyperDesk", 28.sp, C.text, FontWeight.SemiBold)
-                        Label("A desktop on your external monitor", 14.sp, C.dim)
+                        Label("Рабочий стол на вашем внешнем мониторе", 14.sp, C.dim)
                     }
-                    Pill("Setup guide") { showGuide = true }
+                    Pill("Руководство по настройке") { showGuide = true }
                     Spacer(Modifier.width(10.dp))
                     val ready = monitor != null && flags && service && running && helper
                     Box(
                         Modifier.clip(CircleShape).background(if (ready) Color(0x334ADE80) else C.field).padding(horizontal = 12.dp, vertical = 6.dp),
-                    ) { Label(if (ready) "Running" else if (monitor == null) "No monitor" else "Setup needed", 12.sp, if (ready) C.ok else C.dim, FontWeight.Medium) }
+                    ) { Label(if (ready) "Работает" else if (monitor == null) "Нет монитора" else "Нужна настройка", 12.sp, if (ready) C.ok else C.dim, FontWeight.Medium) }
                 }
 
-                Card("Status") {
-                    StatusRow("Monitor", monitor ?: "Not connected", monitor != null)
-                    StatusRow("Desktop mode", if (flags) "On" else "Off", flags) {
-                        if (!flags && canWrite) Pill("Turn on", accent = true) { Sys.enableFlags(this@MainActivity); flags = Sys.flagsOn(this@MainActivity) }
+                Card("Состояние") {
+                    StatusRow("Монитор", monitor ?: "Не подключён", monitor != null)
+                    StatusRow("Режим рабочего стола", if (flags) "Включён" else "Выключен", flags) {
+                        if (!flags && canWrite) Pill("Включить", accent = true) { Sys.enableFlags(this@MainActivity); flags = Sys.flagsOn(this@MainActivity) }
                     }
                     // "On" in Android's settings is not the same as actually running: check the live service too.
                     val live = service && running
-                    StatusRow("Taskbar service", if (live) "Running" else if (service) "Switched on but not running" else "Off", live) {
-                        if (!live) Pill(if (service && canWrite) "Restart" else if (canWrite) "Turn on" else "Open settings", accent = true) {
+                    StatusRow("Служба панели задач", if (live) "Запущена" else if (service) "Включена, но не запущена" else "Выключена", live) {
+                        if (!live) Pill(if (service && canWrite) "Перезапустить" else if (canWrite) "Включить" else "Открыть настройки", accent = true) {
                             when {
                                 service && canWrite -> Sys.ensureServiceBound(this@MainActivity)
                                 canWrite -> Sys.enableService(this@MainActivity)
@@ -241,13 +264,13 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
-                    StatusRow("Window helper", if (helper) "Connected" else if (Adb.working) "Starting…" else "Not running", helper) {
-                        if (!helper && !Adb.working) Pill("Start", accent = true) { Adb.start(this@MainActivity) }
+                    StatusRow("Помощник окон", if (helper) "Подключён" else if (Adb.working) "Запускается…" else "Не запущен", helper) {
+                        if (!helper && !Adb.working) Pill("Запустить", accent = true) { Adb.start(this@MainActivity) }
                     }
                     if (!helper) {
                         Label(
-                            "The helper moves, resizes and closes windows and keeps the mouse on the monitor. HyperDesk starts it through " +
-                                "the phone's own Wireless debugging, so no computer is needed. It needs Wi-Fi, and pairing once.",
+                            "Помощник перемещает, изменяет размер и закрывает окна и удерживает курсор на мониторе. HyperDesk запускает его через " +
+                                "собственную беспроводную отладку телефона, поэтому компьютер не нужен. Нужны Wi-Fi и одноразовое сопряжение.",
                             13.sp, C.dim, maxLines = 5,
                         )
                     }
@@ -257,37 +280,37 @@ class MainActivity : ComponentActivity() {
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF0B0C0E)).padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Label("Pair once", 14.sp, C.text, FontWeight.Medium)
+                            Label("Одноразовое сопряжение", 14.sp, C.text, FontWeight.Medium)
                             Label(
-                                "1. Open Developer options → Wireless debugging → Pair device with pairing code, and leave that dialog open " +
-                                    "(use split screen, a floating window, or the other display).\n2. Type the six-digit code here. The port fills in by itself.",
+                                "1. Откройте «Параметры разработчика» → «Беспроводная отладка» → «Сопряжение устройства с кодом сопряжения» и оставьте этот диалог открытым " +
+                                    "(используйте разделённый экран, плавающее окно или второй дисплей).\n2. Введите шестизначный код здесь. Порт заполнится автоматически.",
                                 13.sp, C.dim, maxLines = 6,
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Field(code, "Pairing code", Modifier.weight(1f)) { code = it.filter(Char::isDigit).take(6) }
-                                Field(port, "Port", Modifier.width(110.dp)) { port = it.filter(Char::isDigit).take(5) }
-                                Pill("Pair", accent = code.length == 6 && port.isNotEmpty()) {
+                                Field(code, "Код сопряжения", Modifier.weight(1f)) { code = it.filter(Char::isDigit).take(6) }
+                                Field(port, "Порт", Modifier.width(110.dp)) { port = it.filter(Char::isDigit).take(5) }
+                                Pill("Сопрячь", accent = code.length == 6 && port.isNotEmpty()) {
                                     val p = port.toIntOrNull()
                                     if (code.length == 6 && p != null) Adb.pair(this@MainActivity, p, code)
                                 }
                             }
-                            Pill("Open Developer options") {
+                            Pill("Открыть параметры разработчика") {
                                 try { startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
                             }
                         }
                     } else if (!helper) {
-                        Pill("Pair with Wireless debugging") { showPair = true }
+                        Pill("Сопряжение через беспроводную отладку") { showPair = true }
                     }
                     val incomplete = !canWrite || !flags || !(service && running) || !helper
                     if (incomplete && Prefs.paired && !Adb.working) {
-                        Pill("Finish setup", accent = true) { Adb.provision(this@MainActivity) }
+                        Pill("Завершить настройку", accent = true) { Adb.provision(this@MainActivity) }
                     } else if (!canWrite && !Prefs.paired) {
-                        Label("HyperDesk has not been set up yet. The setup guide does it in three steps, without a computer.", 13.sp, C.dim, maxLines = 3)
-                        Pill("Open setup guide", accent = true) { showGuide = true }
+                        Label("HyperDesk ещё не настроен. Руководство по настройке сделает это за три шага — без компьютера.", 13.sp, C.dim, maxLines = 3)
+                        Pill("Открыть руководство", accent = true) { showGuide = true }
                     }
                 }
 
-                Card("Wallpaper") {
+                Card("Обои") {
                     val previews = remember { Wallpaper.names.indices.map { Wallpaper.render(480, 200, it).asImageBitmap() } }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Wallpaper.names.forEachIndexed { i, name ->
@@ -313,8 +336,8 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                Card("Display") {
-                    Label("Interface size on the monitor", 15.sp, C.text)
+                Card("Дисплей") {
+                    Label("Размер интерфейса на мониторе", 15.sp, C.text)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         for (v in listOf(85, 100, 115, 130, 150)) {
                             Pill("$v%", accent = scale == v) {
@@ -324,23 +347,23 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
-                    Label("Larger sizes make text and controls bigger in every app on the monitor. Needs the window helper.", 13.sp, C.dim, maxLines = 3)
+                    Label("Крупный размер увеличивает текст и элементы управления во всех приложениях на мониторе. Нужен помощник окон.", 13.sp, C.dim, maxLines = 3)
                 }
 
-                Card("Phone as touchpad") {
-                    Label("Use the phone's screen as a touchpad and keyboard for the monitor when no mouse is attached.", 13.sp, C.dim, maxLines = 3)
+                Card("Телефон как тачпад") {
+                    Label("Использовать экран телефона как тачпад и клавиатуру для монитора, когда мышь не подключена.", 13.sp, C.dim, maxLines = 3)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Pill("Open touchpad", accent = true) { TouchpadActivity.open(this@MainActivity) }
+                        Pill("Открыть тачпад", accent = true) { TouchpadActivity.open(this@MainActivity) }
                     }
-                    Toggle("Open it automatically", "When a monitor is connected and no mouse is found.", autoTouchpad) {
+                    Toggle("Открывать автоматически", "Когда монитор подключён, а мышь не найдена.", autoTouchpad) {
                         autoTouchpad = it; Prefs.autoTouchpad = it
                     }
-                    Toggle("Keyboard on demand", "Off by default: picking a text field on the monitor brings up the phone's keyboard when no keyboard is attached.", autoKeyboard) {
+                    Toggle("Клавиатура по запросу", "По умолчанию выключено: при выборе текстового поля на мониторе появится клавиатура телефона, если внешняя клавиатура не подключена.", autoKeyboard) {
                         autoKeyboard = it; Prefs.autoKeyboard = it
                     }
                 }
 
-                Card("Look") {
+                Card("Оформление") {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         val shape = RoundedCornerShape(12.dp)
                         Box(Modifier.width(150.dp).aspectRatio(2.4f).clip(shape).background(C.field).border(2.dp, if (wallpaper == -1) C.accent else C.stroke, shape)
@@ -348,14 +371,14 @@ class MainActivity : ComponentActivity() {
                             contentAlignment = Alignment.Center,
                         ) {
                             if (photoPreview != null) Image(photoPreview, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
-                            else Label("Your photo", 12.sp, C.dim)
+                            else Label("Ваше фото", 12.sp, C.dim)
                         }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Label("Use your own picture as the wallpaper", 15.sp, C.text, maxLines = 2)
-                            Pill(if (photoPreview != null) "Choose another photo" else "Choose a photo") { pickPhoto.launch("image/*") }
+                            Label("Использовать свою картинку в качестве обоев", 15.sp, C.text, maxLines = 2)
+                            Pill(if (photoPreview != null) "Выбрать другое фото" else "Выбрать фото") { pickPhoto.launch("image/*") }
                         }
                     }
-                    Label("Accent colour", 15.sp, C.text)
+                    Label("Акцентный цвет", 15.sp, C.text)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         C.accents.forEach { a ->
                             val sel = accent == a
@@ -370,49 +393,151 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     }
-                    Toggle("Taskbar on the left", "Start button and apps at the left edge instead of the middle.", taskbarLeft) {
+                    Toggle("Панель задач слева", "Кнопка «Пуск» и приложения у левого края, а не по центру.", taskbarLeft) {
                         taskbarLeft = it; Prefs.taskbarLeft = it
                         DeskService.instance?.desk?.taskbarLeft = it
                     }
                 }
 
-                Card("Behaviour") {
-                    Toggle("Do not disturb while docked", "Silences the phone while a monitor is connected and turns it back when you unplug.", dockDnd) {
+                Card("Поведение") {
+                    Toggle("Не беспокоить при подключении", "Заглушает телефон, пока подключён монитор, и снимает заглушку при отключении.", dockDnd) {
                         dockDnd = it; Prefs.dockDnd = it
                         DeskService.instance?.desk?.applyDockDnd()
                     }
-                    Toggle("Show notifications on the monitor", "A card in the top right corner when one arrives, and a list in quick settings.", notifications) {
+                    Toggle("Показывать уведомления на мониторе", "Карточка в правом верхнем углу при появлении уведомления и список в быстрых настройках.", notifications) {
                         notifications = it; Prefs.notifications = it
                     }
-                    Toggle("Keep the mouse on the monitor", "Bind external mice and touchpads to the monitor while it is connected.", autoMouse) {
+                    Toggle("Держать курсор на мониторе", "Привязывать внешние мыши и тачпады к монитору, пока он подключён.", autoMouse) {
                         autoMouse = it; Prefs.autoMouse = it
                         ShellClient.request("mouse", if (it) Sys.monitor(this@MainActivity)?.displayId ?: -1 else -1)
                     }
-                    Toggle("Turn the phone screen off when docked", "The monitor stays on. Press the power button to bring the phone screen back.", panelOff) {
+                    Toggle("Выключать экран телефона при подключении", "Монитор продолжит работать. Чтобы вернуть экран телефона, нажмите кнопку питания.", panelOff) {
                         panelOff = it; Prefs.panelOff = it
                     }
                 }
 
-                Card("Keyboard shortcuts") {
-                    Shortcut("Meta", "Open or close the start menu")
-                    Shortcut("Alt + Tab", "Switch between windows")
-                    Shortcut("Meta + 1 … 9", "Open or switch to that taskbar app")
-                    Shortcut("Meta + ← / →", "Snap the window to the left or right half")
-                    Shortcut("Meta + ↑ / ↓", "Maximize or restore / minimize")
-                    Shortcut("Meta + F  or  F11", "Full screen for the current window")
-                    Shortcut("Meta + D", "Show the desktop")
-                    Shortcut("Meta + A", "Quick settings")
-                    Shortcut("Meta + Shift + S", "Screenshot of the monitor")
-                    Shortcut("Alt + F4", "Close the window")
+                Card("Режим приставки") {
+                    Label(
+                        "Большой экран вместо рабочего стола: сетка приложений, категории, избранное и «Продолжить». " +
+                            "Управление с геймпада: A — запуск, B — назад, X — переключатель приложений, Y — закрыть, " +
+                            "LB/RB — категории, Start — настройки приложения, Guide — меню. " +
+                            "Приложение запускается в выбранном для него режиме (см. ниже).",
+                        13.sp, C.dim, maxLines = 6,
+                    )
+                    Toggle("Включить режим приставки", "При подключении монитора сразу открывается лаунчер приставки. " +
+                        "Выйти в обычный рабочий стол — в меню Guide или кнопкой B на главном экране.", bigMode) { on ->
+                        bigMode = on
+                        Prefs.bigscreen = on
+                        DeskService.instance?.desk?.let { if (on) it.showBig() else it.exitBigMode() }
+                    }
+                    if (bigMode) {
+                        @Suppress("UNUSED_VARIABLE") val ct = catTick
+                        Label("Категория приложения в режиме приставки", 15.sp, C.text)
+                        val catOptions = remember(catTick) {
+                            listOf("" to "Без категории") + (Big.base + Big.userCats()).filter { it.id != "all" && it.id != "fav" }.map { it.id to it.name }
+                        }
+                        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(C.field).padding(horizontal = 12.dp, vertical = 11.dp)) {
+                            if (catQuery.isEmpty()) Label("Поиск приложения", 14.sp, C.dim)
+                            BasicTextField(
+                                catQuery, { catQuery = it }, Modifier.fillMaxWidth(), singleLine = true,
+                                textStyle = TextStyle(color = C.text, fontSize = 14.sp),
+                                cursorBrush = SolidColor(C.accent),
+                            )
+                        }
+                        val catShown = remember(catQuery, Apps.all.size) {
+                            if (catQuery.isBlank()) Apps.all else Apps.all.filter {
+                                it.label.contains(catQuery.trim(), ignoreCase = true) || it.pkg.contains(catQuery.trim(), ignoreCase = true)
+                            }
+                        }
+                        if (catShown.isEmpty()) {
+                            Label(if (Apps.all.isEmpty()) "Загружаем список приложений…" else "Ничего не найдено", 13.sp, C.dim)
+                        } else LazyColumn(Modifier.height(240.dp)) {
+                            items(catShown, key = { it.pkg }) { app ->
+                                Row(
+                                    Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Image(app.icon, null, Modifier.size(28.dp))
+                                    Spacer(Modifier.width(10.dp))
+                                    Label(app.label, 14.sp, C.text, modifier = Modifier.weight(1f), maxLines = 1)
+                                    PickDropdown(Prefs.category(app.pkg), catOptions) { code ->
+                                        Prefs.setCategory(app.pkg, code)
+                                        catTick++
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
 
-                Card("Mouse") {
-                    Shortcut("Drag title bar", "Move; drag to an edge or corner to snap, to the top to maximize")
-                    Shortcut("Double-click title", "Maximize or restore")
-                    Shortcut("Drag edges", "Resize")
-                    Shortcut("Right-click title", "Window menu with every snap layout")
-                    Shortcut("Right-click icon", "Window and pin options")
-                    Shortcut("Middle-click icon", "Close the app's windows")
+                Card("Режим запуска приложений") {
+                    Label(
+                        "Выбери, как приложения из списка открываются на мониторе. Полный экран забирает себе весь монитор (панель задач и системная навигация скрыты); " +
+                            "мягкий полный экран — так же, но навигация телефона не трогается (для игр и капризных приложений); " +
+                            "развёрнутое окно занимает рабочую область (панель задач видна).",
+                        13.sp, C.dim, maxLines = 5,
+                    )
+                    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(C.field).padding(horizontal = 12.dp, vertical = 11.dp)) {
+                        if (fsQuery.isEmpty()) Label("Поиск приложения", 14.sp, C.dim)
+                        BasicTextField(
+                            fsQuery, { fsQuery = it }, Modifier.fillMaxWidth(), singleLine = true,
+                            textStyle = TextStyle(color = C.text, fontSize = 14.sp),
+                            cursorBrush = SolidColor(C.accent),
+                        )
+                    }
+                    val shown = remember(fsQuery, Apps.all.size) {
+                        if (fsQuery.isBlank()) Apps.all else Apps.all.filter {
+                            it.label.contains(fsQuery.trim(), ignoreCase = true) || it.pkg.contains(fsQuery.trim(), ignoreCase = true)
+                        }
+                    }
+                    if (shown.isEmpty()) {
+                        Label(if (Apps.all.isEmpty()) "Загружаем список приложений…" else "Ничего не найдено", 13.sp, C.dim)
+                    } else {
+                        LazyColumn(Modifier.height(320.dp)) {
+                            items(shown, key = { it.pkg }) { app ->
+                                Row(
+                                    Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Image(app.icon, null, Modifier.size(30.dp))
+                                    Spacer(Modifier.width(12.dp))
+                                    Label(app.label, 14.sp, C.text, modifier = Modifier.weight(1f), maxLines = 1)
+                                    ModeDropdown(modes[app.pkg] ?: "") { code ->
+                                        Prefs.setLaunchMode(app.pkg, code)
+                                        modes = if (code.isEmpty()) modes - app.pkg else modes + (app.pkg to code)
+                                        // Leaving a full-screen mode while the app holds the monitor gives the monitor back right away.
+                                        if (code != "fs" && code != "soft") {
+                                            DeskService.instance?.desk?.let { d ->
+                                                if (d.tasks.any { it.pkg == app.pkg && d.isFullscreen(it.id) }) d.exitFullscreen()
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Card("Горячие клавиши") {
+                    Shortcut("Meta", "Открыть или закрыть меню «Пуск»")
+                    Shortcut("Alt + Tab", "Переключение между окнами")
+                    Shortcut("Meta + 1 … 9", "Открыть или переключиться на приложение с панели задач")
+                    Shortcut("Meta + ← / →", "Прикрепить окно к левой или правой половине")
+                    Shortcut("Meta + ↑ / ↓", "Развернуть или восстановить / свернуть")
+                    Shortcut("Meta + F  or  F11", "Полный экран для текущего окна")
+                    Shortcut("Meta + D", "Показать рабочий стол")
+                    Shortcut("Meta + A", "Быстрые настройки")
+                    Shortcut("Meta + Shift + S", "Снимок экрана монитора")
+                    Shortcut("Alt + F4", "Закрыть окно")
+                }
+
+                Card("Мышь") {
+                    Shortcut("Перетаскивание за заголовок", "Перемещение; к краю или углу — прикрепить, к верхнему краю — развернуть")
+                    Shortcut("Двойной клик по заголовку", "Развернуть или восстановить")
+                    Shortcut("Перетаскивание за края", "Изменить размер")
+                    Shortcut("Правый клик по заголовку", "Меню окна со всеми вариантами прикрепления")
+                    Shortcut("Правый клик по значку", "Параметры окна и закрепления")
+                    Shortcut("Клик колесом по значку", "Закрыть все окна приложения")
                 }
 
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -462,7 +587,7 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(Adb.pairingPort) { if (Adb.pairingPort > 0) port = Adb.pairingPort.toString() }
 
         val all = canWrite && flags && service && helper
-        val titles = listOf("Welcome", "Wireless debugging", "Pair", "Finish")
+        val titles = listOf("Знакомство", "Беспроводная отладка", "Сопряжение", "Завершение")
         val done = listOf(true, (devOptions && wireless) || paired || all, paired || all, all)
         fun finish() { Prefs.onboarded = true; showGuide = false }
         // Pairing succeeded (here or from the notification): move on to the last step by itself.
@@ -480,70 +605,70 @@ class MainActivity : ComponentActivity() {
                 }
                 Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Label("Step ${step + 1} of ${titles.size}", 12.sp, C.dim, modifier = Modifier.weight(1f))
-                    HoverBox(Modifier.height(30.dp), onClick = { finish() }) { Label("Skip setup", 12.sp, C.dim, modifier = Modifier.padding(horizontal = 8.dp)) }
+                    Label("Шаг ${step + 1} из ${titles.size}", 12.sp, C.dim, modifier = Modifier.weight(1f))
+                    HoverBox(Modifier.height(30.dp), onClick = { finish() }) { Label("Пропустить настройку", 12.sp, C.dim, modifier = Modifier.padding(horizontal = 8.dp)) }
                 }
                 Spacer(Modifier.height(18.dp))
 
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     when (step) {
                         0 -> {
-                            GuideTitle("Welcome to HyperDesk", "Turns an external monitor into a desktop: windows you can move and resize, a taskbar, a start menu and keyboard shortcuts.")
+                            GuideTitle("Добро пожаловать в HyperDesk", "Превращает внешний монитор в рабочий стол: перемещаемые и изменяемые окна, панель задач, меню «Пуск» и горячие клавиши.")
                             GuideCard {
-                                Bullet("A monitor connected to the phone's USB-C port, directly or through a dock.")
-                                Bullet("A mouse and keyboard are optional. Without them, the phone becomes the touchpad and keyboard.")
-                                Bullet("Wi-Fi, for setup and after each restart of the phone. No computer is needed.")
+                                Bullet("Монитор, подключённый к порту USB-C телефона — напрямую или через док-станцию.")
+                                Bullet("Мышь и клавиатура не обязательны: без них телефон станет тачпадом и клавиатурой.")
+                                Bullet("Wi-Fi — для настройки и после каждой перезагрузки телефона. Компьютер не нужен.")
                             }
-                            Label("Setup is three short steps, all on this phone: switch on Wireless debugging, type one code, and HyperDesk does the rest.", 14.sp, C.dim, maxLines = 5)
+                            Label("Настройка состоит из трёх коротких шагов прямо на телефоне: включите беспроводную отладку, введите один код — остальное HyperDesk сделает сам.", 14.sp, C.dim, maxLines = 5)
                         }
                         1 -> {
-                            GuideTitle("Switch on Wireless debugging", "HyperDesk sets itself up through the phone's own debugging connection. Nothing leaves the phone.")
+                            GuideTitle("Включите беспроводную отладку", "HyperDesk настраивается через собственное отладочное соединение телефона. Ничего не покидает телефон.")
                             GuideCard {
-                                GuideStatus(devOptions, "Developer options are unlocked", "Developer options are locked")
+                                GuideStatus(devOptions, "Параметры разработчика разблокированы", "Параметры разработчика заблокированы")
                                 if (!devOptions) {
-                                    Label("Open About phone and tap “OS version” seven times.", 13.sp, C.dim, maxLines = 3)
-                                    Pill("Open About phone", accent = true) { Sys.open(this@MainActivity, Settings.ACTION_DEVICE_INFO_SETTINGS) }
+                                    Label("Откройте «О телефоне» и семь раз нажмите «Версия ОС».", 13.sp, C.dim, maxLines = 3)
+                                    Pill("Открыть «О телефоне»", accent = true) { Sys.open(this@MainActivity, Settings.ACTION_DEVICE_INFO_SETTINGS) }
                                 }
-                                GuideStatus(wifi, "Wi-Fi is connected", "Wi-Fi is not connected")
-                                if (!wifi) Pill("Open Wi-Fi settings") { Sys.open(this@MainActivity, Settings.ACTION_WIFI_SETTINGS) }
-                                GuideStatus(wireless, "Wireless debugging is on", "Wireless debugging is off")
+                                GuideStatus(wifi, "Wi-Fi подключён", "Wi-Fi не подключён")
+                                if (!wifi) Pill("Открыть настройки Wi-Fi") { Sys.open(this@MainActivity, Settings.ACTION_WIFI_SETTINGS) }
+                                GuideStatus(wireless, "Беспроводная отладка включена", "Беспроводная отладка выключена")
                                 if (!wireless && devOptions) {
-                                    Label("In Developer options, turn on “Wireless debugging” and allow it for this network.", 13.sp, C.dim, maxLines = 3)
-                                    Pill("Open Developer options", accent = true) { Sys.open(this@MainActivity, Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS) }
+                                    Label("В параметрах разработчика включите «Беспроводная отладка» и разрешите её для этой сети.", 13.sp, C.dim, maxLines = 3)
+                                    Pill("Открыть параметры разработчика", accent = true) { Sys.open(this@MainActivity, Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS) }
                                 }
                             }
-                            if (paired) Label("Already paired, so HyperDesk can switch Wireless debugging on by itself from now on.", 13.sp, C.dim, maxLines = 3)
+                            if (paired) Label("Уже сопряжено — теперь HyperDesk сможет сам включать беспроводную отладку.", 13.sp, C.dim, maxLines = 3)
                         }
                         2 -> {
-                            GuideTitle("Pair HyperDesk with this phone", "One six-digit code, typed once. You will not need to do this again.")
-                            GuideStatus(paired, "Paired", if (Adb.working) "Pairing…" else "Not paired yet")
+                            GuideTitle("Сопрягите HyperDesk с этим телефоном", "Один шестизначный код, вводится один раз. Больше это не понадобится.")
+                            GuideStatus(paired, "Сопряжено", if (Adb.working) "Сопряжение…" else "Ещё не сопряжено")
                             if (!paired) {
                                 GuideCard {
-                                    Bullet("Tap the button below. Developer options opens and a HyperDesk notification appears.")
-                                    Bullet("Open Wireless debugging → “Pair device with pairing code”.")
-                                    Bullet("Pull down the notifications and type the code into the HyperDesk one. Leave the pairing dialog open while you do.")
-                                    Pill("Start pairing", accent = true) { startPairing() }
+                                    Bullet("Нажмите кнопку ниже: откроются параметры разработчика и появится уведомление HyperDesk.")
+                                    Bullet("Откройте «Беспроводная отладка» → «Сопряжение устройства с кодом сопряжения».")
+                                    Bullet("Разверните шторку уведомлений и введите код в уведомлении HyperDesk. Диалог сопряжения оставьте открытым.")
+                                    Pill("Начать сопряжение", accent = true) { startPairing() }
                                 }
                                 if (Adb.status.isNotEmpty()) Label(Adb.status, 13.sp, C.accent, maxLines = 4)
                                 HoverBox(Modifier.height(34.dp), onClick = { manual = !manual }) {
-                                    Label(if (manual) "Hide" else "Type the code here instead", 13.sp, C.dim, modifier = Modifier.padding(horizontal = 8.dp))
+                                    Label(if (manual) "Скрыть" else "Иначе введите код здесь", 13.sp, C.dim, modifier = Modifier.padding(horizontal = 8.dp))
                                 }
                                 if (manual) GuideCard {
-                                    Label("Keep the pairing dialog visible in split screen or a floating window. The port fills in by itself.", 13.sp, C.dim, maxLines = 3)
+                                    Label("Держите диалог сопряжения видимым — в режиме разделённого экрана или плавающим окном. Порт заполнится автоматически.", 13.sp, C.dim, maxLines = 3)
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Field(code, "Pairing code", Modifier.weight(1f)) { code = it.filter(Char::isDigit).take(6) }
-                                        Field(port, "Port", Modifier.width(110.dp)) { port = it.filter(Char::isDigit).take(5) }
-                                        Pill("Pair", accent = code.length == 6 && port.isNotEmpty()) {
+                                        Field(code, "Код сопряжения", Modifier.weight(1f)) { code = it.filter(Char::isDigit).take(6) }
+                                        Field(port, "Порт", Modifier.width(110.dp)) { port = it.filter(Char::isDigit).take(5) }
+                                        Pill("Сопрячь", accent = code.length == 6 && port.isNotEmpty()) {
                                             val p = port.toIntOrNull()
                                             if (code.length == 6 && p != null) Adb.pair(this@MainActivity, p, code)
                                         }
                                     }
                                 }
                                 HoverBox(Modifier.height(34.dp), onClick = { computer = !computer }) {
-                                    Label(if (computer) "Hide" else "Use a computer instead", 13.sp, C.dim, modifier = Modifier.padding(horizontal = 8.dp))
+                                    Label(if (computer) "Скрыть" else "Использовать компьютер", 13.sp, C.dim, modifier = Modifier.padding(horizontal = 8.dp))
                                 }
                                 if (computer) GuideCard {
-                                    Label("With the phone connected to a computer that has adb, run this once. HyperDesk can then switch on desktop mode and its taskbar itself; the helper is started with scripts/start-helper.sh from the HyperDesk repository.", 13.sp, C.dim, maxLines = 3)
+                                    Label("Подключив телефон к компьютеру с adb, один раз выполните эту команду. После этого HyperDesk сам включит режим рабочего стола и панель задач; помощник запускается скриптом scripts/start-helper.sh из репозитория HyperDesk.", 13.sp, C.dim, maxLines = 3)
                                     Code("adb shell pm grant dev.hyperdesk android.permission.WRITE_SECURE_SETTINGS")
                                 }
                             }
@@ -552,50 +677,50 @@ class MainActivity : ComponentActivity() {
                             // Run the automatic part once on arriving here, if there is anything left to do.
                             LaunchedEffect(Unit) { if (!all && paired && !Adb.working) Adb.provision(this@MainActivity) }
                             GuideTitle(
-                                if (all) "You're set" else if (Adb.working) "Finishing up" else "Almost there",
-                                if (all) "Connect a monitor and the desktop appears on it."
-                                else if (Adb.working) "HyperDesk is setting itself up. This takes a few seconds."
-                                else "Something is not finished yet. Try again, or go back a step.",
+                                if (all) "Всё готово" else if (Adb.working) "Завершаем" else "Почти готово",
+                                if (all) "Подключите монитор — и на нём появится рабочий стол."
+                                else if (Adb.working) "HyperDesk настраивается. Это займёт несколько секунд."
+                                else "Что-то ещё не завершено. Попробуйте снова или вернитесь на шаг назад.",
                             )
                             GuideCard {
                                 val live = Adb.steps
                                 if (live.isNotEmpty() && !all) {
-                                    live.forEach { st -> GuideStatus(st.state == 2, st.label, st.label + if (st.state == 1) " …" else if (st.state == 3) " — failed" else "") }
+                                    live.forEach { st -> GuideStatus(st.state == 2, st.label, st.label + if (st.state == 1) " …" else if (st.state == 3) " — ошибка" else "") }
                                 } else {
-                                    GuideStatus(canWrite, "Permission to change settings", "Permission to change settings — missing")
-                                    GuideStatus(flags, "Desktop mode", "Desktop mode — off")
-                                    GuideStatus(service, "Taskbar service", "Taskbar service — not running")
-                                    GuideStatus(helper, "Window helper", "Window helper — not running")
+                                    GuideStatus(canWrite, "Разрешение на изменение настроек", "Разрешение на изменение настроек — отсутствует")
+                                    GuideStatus(flags, "Режим рабочего стола", "Режим рабочего стола — выключен")
+                                    GuideStatus(service, "Служба панели задач", "Служба панели задач — не запущена")
+                                    GuideStatus(helper, "Помощник окон", "Помощник окон — не запущен")
                                 }
-                                GuideStatus(monitor, "Monitor connected", "No monitor connected yet")
+                                GuideStatus(monitor, "Монитор подключён", "Монитор ещё не подключён")
                             }
                             if (!all && !Adb.working) {
                                 if (Adb.status.isNotEmpty()) Label(Adb.status, 13.sp, C.accent, maxLines = 5)
                                 if (Adb.needsSecurityToggle) GuideCard {
-                                    Label("One more switch on Xiaomi phones", 14.sp, C.text, FontWeight.Medium)
-                                    Bullet("In Developer options, turn on “USB debugging (Security settings)”. The phone asks you to sign in to a Mi account and confirm three warnings.")
-                                    Pill("Open Developer options") { Sys.open(this@MainActivity, Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS) }
+                                    Label("Ещё один переключатель на телефонах Xiaomi", 14.sp, C.text, FontWeight.Medium)
+                                    Bullet("В параметрах разработчика включите «Отладка по USB (настройки безопасности)». Телефон попросит войти в аккаунт Mi и подтвердить три предупреждения.")
+                                    Pill("Открыть параметры разработчика") { Sys.open(this@MainActivity, Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS) }
                                 }
-                                Pill(if (paired) "Try again" else "Go back and pair", accent = true) {
+                                Pill(if (paired) "Повторить" else "Вернуться и выполнить сопряжение", accent = true) {
                                     if (paired) Adb.provision(this@MainActivity) else step = 2
                                 }
                             }
                             if (all) {
                                 GuideCard {
-                                    Label("Keep it running", 14.sp, C.text, FontWeight.Medium)
-                                    Bullet("HyperOS closes apps it thinks are idle. Lock HyperDesk in the recent-apps screen, and set its battery use to “No restrictions”.")
-                                    Pill("Open HyperDesk's app settings") {
+                                    Label("Чтобы не закрывалось", 14.sp, C.text, FontWeight.Medium)
+                                    Bullet("HyperOS закрывает приложения, которые считает неактивными. Закрепите HyperDesk в списке недавних приложений и установите для него расход батареи «Без ограничений».")
+                                    Pill("Открыть настройки приложения HyperDesk") {
                                         try {
                                             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$packageName")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                                         } catch (_: Exception) {}
                                     }
                                 }
                                 GuideCard {
-                                    Label("Good to know", 14.sp, C.text, FontWeight.Medium)
-                                    Bullet("Meta opens the start menu, Alt+Tab switches windows, Meta+F is full screen.")
-                                    Bullet("Drag a title bar to an edge to snap; right-click it for every layout.")
-                                    Bullet("No mouse? The phone turns into a touchpad when the monitor connects.")
-                                    Bullet("After restarting the phone, HyperDesk needs Wi-Fi once to start its helper again.")
+                                    Label("Полезно знать", 14.sp, C.text, FontWeight.Medium)
+                                    Bullet("Meta открывает меню «Пуск», Alt+Tab переключает окна, Meta+F — полный экран.")
+                                    Bullet("Перетащите заголовок к краю, чтобы прикрепить окно; правый клик — все варианты разметки.")
+                                    Bullet("Нет мыши? Телефон превратится в тачпад при подключении монитора.")
+                                    Bullet("После перезагрузки телефона понадобится Wi-Fi один раз — чтобы снова запустить помощник.")
                                 }
                             }
                         }
@@ -604,10 +729,10 @@ class MainActivity : ComponentActivity() {
 
                 Spacer(Modifier.height(14.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    if (step > 0) Pill("Back") { step-- }
+                    if (step > 0) Pill("Назад") { step-- }
                     Spacer(Modifier.weight(1f))
                     val last = step == titles.size - 1
-                    Pill(if (last) "Finish" else if (done[step]) "Next" else "Skip this step", accent = last || done[step]) {
+                    Pill(if (last) "Готово" else if (done[step]) "Далее" else "Пропустить шаг", accent = last || done[step]) {
                         if (last) finish() else step++
                     }
                 }
@@ -728,6 +853,83 @@ class MainActivity : ComponentActivity() {
                 }
             }
             Label(what, 14.sp, C.dim, maxLines = 2)
+        }
+    }
+
+    /** Launch-mode picker: the four modes in a dropdown, styled like the rest of the settings. */
+    @Composable
+    private fun ModeDropdown(current: String, onPick: (String) -> Unit) {
+        PickDropdown(
+            current,
+            listOf(
+                "" to "Обычное окно",
+                "max" to "Развёрнутое",
+                "fs" to "Полный экран",
+                "soft" to "Мягкий полный экран",
+            ),
+            onPick,
+        )
+    }
+
+    /** Generic dropdown: any (code, name) list, styled like the launch-mode picker. */
+    @Composable
+    private fun PickDropdown(current: String, options: List<Pair<String, String>>, onPick: (String) -> Unit) {
+        var open by remember { mutableStateOf(false) }
+        val label = options.firstOrNull { it.first == current }?.second ?: options.firstOrNull()?.second ?: ""
+        val density = LocalDensity.current
+        Box {
+            Row(
+                Modifier.clip(RoundedCornerShape(8.dp))
+                    .background(if (current.isEmpty()) C.field else C.accent.copy(alpha = 0.16f))
+                    .border(1.dp, if (current.isEmpty()) C.stroke else C.accent, RoundedCornerShape(8.dp))
+                    .mouseClick(onClick = { open = !open })
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Label(label, 12.sp, if (current.isEmpty()) C.dim else C.text, maxLines = 1)
+                Spacer(Modifier.width(6.dp))
+                Label("▾", 11.sp, C.dim)
+            }
+            if (open) {
+                Popup(
+                    popupPositionProvider = object : PopupPositionProvider {
+                        override fun calculatePosition(
+                            anchorBounds: IntRect,
+                            windowSize: IntSize,
+                            layoutDirection: LayoutDirection,
+                            popupContentSize: IntSize,
+                        ): IntOffset {
+                            val d = density.density
+                            val w = (200 * d).toInt()
+                            val h = ((minOf(options.size, 7) * 38 + 10) * d).toInt()
+                            val left = (anchorBounds.right - w).coerceIn(0, maxOf(0, windowSize.width - w))
+                            val top = (anchorBounds.bottom + (6 * d).toInt()).coerceAtMost(maxOf(0, windowSize.height - h))
+                            return IntOffset(left, top)
+                        }
+                    },
+                    properties = PopupProperties(focusable = true, dismissOnClickOutside = true),
+                    onDismissRequest = { open = false },
+                ) {
+                    Column(
+                        Modifier.width(200.dp).clip(RoundedCornerShape(10.dp)).background(C.surface)
+                            .border(1.dp, C.stroke, RoundedCornerShape(10.dp)).padding(5.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        options.forEach { (code, name) ->
+                            Row(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(7.dp))
+                                    .background(if (code == current) C.accent.copy(alpha = 0.18f) else Color.Transparent)
+                                    .mouseClick(onClick = { open = false; onPick(code) })
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Label(name, 13.sp, if (code == current) C.accent else C.text, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

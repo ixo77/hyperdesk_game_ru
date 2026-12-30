@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Rect
 import android.view.Display
+import android.view.KeyEvent
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityWindowInfo
 import dev.hyperdesk.shell.ShellClient
@@ -51,6 +52,8 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     var fullscreenId = -1
         private set
     private var fullscreenSince = 0L
+    /** True while the current full screen is the soft kind (navigation bar untouched). */
+    private var fullscreenSoft = false
     private val fsEdge = OverlayWindow(this, focusable = false) { FullscreenEdge(this) }
     private val fsPill = OverlayWindow(this, focusable = false) { FullscreenPill(this) }
     private val hideFsPill = Runnable { fsPill.hide() }
@@ -61,6 +64,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         fun task() = tasks.firstOrNull { it.pkg == a.getOrNull(1) } ?: focusedTask()
         when (a[0]) {
             "fullscreen" -> task()?.let(::toggleFullscreen)
+            "softfs" -> task()?.let { enterFullscreen(it, soft = true) }
             "exitfs" -> exitFullscreen()
             "menu" -> toggleMenu()
             "switch" -> switchNext(false)
@@ -71,6 +75,18 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             "minimize" -> task()?.let(::minimize)
             "apps" -> android.util.Log.i("HyperDesk", "apps=${Apps.all.size} has(${a.getOrNull(1)})=${Apps.all.any { it.pkg == a.getOrNull(1) }}")
             "scale" -> { Prefs.scale = a.getOrNull(1)?.toIntOrNull() ?: 100; applyScale() }
+            // BigScreen test hooks (no key events on the virtual display): big <action> [arg]
+            "big" -> when (a.getOrNull(1)) {
+                "show" -> showBig()
+                "exit" -> exitBigMode()
+                "start" -> bigOpenAppSettings(bigFocusedPkg() ?: Prefs.lastApp)
+                "overlay" -> android.util.Log.i("HyperDesk", "big overlay=$bigOverlay row=$bigRow col=$bigCol setRow=$bigSetRow settingsRow=$bigSettingsRow for=$bigSettingsFor")
+                "settingsrow" -> bigSettingsRow = a.getOrNull(2)?.toIntOrNull() ?: 0
+                "set" -> bigChangeSetting(bigSettingsRow, a.getOrNull(2)?.toIntOrNull() ?: 1)
+                "addcat" -> { openAddCat(); android.util.Log.i("HyperDesk", "addcat shown win=${bigCatWin?.showing}") }
+                "k" -> android.util.Log.i("HyperDesk", "bigKey consumed=" + bigKey(a.getOrNull(2)?.toIntOrNull() ?: 0, true, false))
+                else -> android.util.Log.i("HyperDesk", "big overlay=$bigOverlay row=$bigRow col=$bigCol")
+            }
         }
     }
 
@@ -102,11 +118,16 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     private fun showTaskbar() = taskbar.show(WindowManager.LayoutParams.MATCH_PARENT, barH, Gravity.BOTTOM, 0, 0, keepScreenOn = true)
 
-    private fun enterFullscreen(t: Task) {
+    /**
+     * [soft] full screen covers the monitor the same way but leaves the phone's navigation bar alone:
+     * games and other apps whose graphics layer does not survive the navigation switch need this.
+     */
+    private fun enterFullscreen(t: Task, soft: Boolean = false) {
         exitFullscreen()
         if (!helper) return
         rememberNormal(t, t.bounds)
         fullscreenId = t.id
+        fullscreenSoft = soft
         fullscreenSince = android.os.SystemClock.uptimeMillis()
         dismissPopup(); hideMenu(); hideQuick(); hideTip()
         taskbar.hide()
@@ -116,8 +137,8 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         ShellClient.request("focus", t.id)
         // A hair-thin strip along the top edge: pushing the pointer against it offers the way out.
         fsEdge.show(WindowManager.LayoutParams.MATCH_PARENT, dp(2), Gravity.TOP, 0, 0)
-        hideSystemNav(true)
-        toast("Full screen · Meta+F, F11 or the top edge to leave")
+        if (!soft) hideSystemNav(true)
+        toast(if (soft) "Мягкий полный экран · Meta+F, F11 или верхний край, чтобы выйти" else "Полноэкранный режим · Meta+F, F11 или верхний край, чтобы выйти")
         svc.scheduleRefresh(60)
     }
 
@@ -125,7 +146,8 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         val id = fullscreenId
         if (id == -1) return
         fullscreenId = -1
-        hideSystemNav(false)
+        if (!fullscreenSoft) hideSystemNav(false)
+        fullscreenSoft = false
         fsEdge.hide()
         ui.removeCallbacks(hideFsPill)
         fsPill.hide()
@@ -155,6 +177,12 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     private val restore = HashMap<Int, Rect>()
     private var fallbackPkgs: List<String> = emptyList()
     private var launches = 0
+    /** Packages whose next window takes the monitor over as soon as it appears (settings: full-screen list). */
+    private val pendingFullscreen = HashSet<String>()
+    /** Packages whose next window should open in soft full screen (navigation bar untouched). */
+    private val pendingSoftFullscreen = HashSet<String>()
+    /** Packages whose next window should open maximized. */
+    private val pendingMaximize = HashSet<String>()
 
     // The taskbar also hears every click elsewhere on the monitor, which is our cue that focus may have changed.
     private val taskbar = OverlayWindow(this, focusable = false, onOutside = { svc.burstRefresh() }) { TaskbarContent(this) }
@@ -201,7 +229,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     fun start() {
         setXiaomiDots(false)
         decor.start()
-        showTaskbar()
+        if (Prefs.bigscreen) showBig() else showTaskbar()
         bindMice(offerTouchpad = true)
         if (Prefs.panelOff) setPanel(false)
         ShellClient.request("fixnav")
@@ -267,6 +295,9 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     fun sendKey(code: Int, meta: Int = 0) = ShellClient.request("key", id, code, meta)
 
     fun stop() {
+        bigOverlay = "off"
+        bigWin.hide()
+        closeAddCat()
         dismissPopup()
         hideMenu()
         hideQuick()
@@ -277,6 +308,9 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         fsEdge.hide()
         fsPill.hide()
         fullscreenId = -1
+        pendingFullscreen.clear()
+        pendingSoftFullscreen.clear()
+        pendingMaximize.clear()
         hideSystemNav(false)
         ui.removeCallbacksAndMessages(null)
         decor.stop()
@@ -321,7 +355,10 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         refresh()
     }
 
-    fun toggleMenu() = if (menuOpen) hideMenu() else showMenu()
+    fun toggleMenu() {
+        if (Prefs.bigscreen) { bigHome(); return }
+        if (menuOpen) hideMenu() else showMenu()
+    }
 
     fun showMenu() {
         // Cheap safety net in case an install was missed (the menu updates in place when the list arrives).
@@ -337,7 +374,6 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         startMenu.hide()
         menuOpen = false
     }
-
     fun showPopup(anchorX: Int, items: List<MenuItem>) {
         dismissPopup()
         hideTip()
@@ -459,6 +495,389 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         quickOpen = false
     }
 
+    // ---- BigScreen (режим приставки) ----
+
+    /** "" / "off" = скрыт, иначе экран лаунчера: home, settings, appsettings, switcher, guide. */
+    var bigOverlay by mutableStateOf("off")
+    var bigCat by mutableStateOf("all")
+    var bigZone by mutableStateOf("grid")
+    var bigRow by mutableStateOf(0)
+    var bigCol by mutableStateOf(0)
+    var bigRailIdx by mutableStateOf(0)
+    var bigSetRow by mutableStateOf(0)
+    var bigSettingsFor by mutableStateOf("")
+    var bigSettingsRow by mutableStateOf(0)
+    var bigSwIdx by mutableStateOf(0)
+    var bigGuideIdx by mutableStateOf(0)
+    var bigAddText by mutableStateOf("")
+    /** Bumped whenever a Prefs-backed value shown by the launcher changes, to force a repaint. */
+    var bigTick by mutableStateOf(0)
+
+    private val bigWin = OverlayWindow(
+        this, focusable = true, onOutside = { svc.burstRefresh() },
+        motion = { e -> bigMotion(e) },
+        keys = { code, down, repeat -> bigKey(code, down, repeat) },
+    ) { BigScreenContent(this) }
+    private var bigCatWin: OverlayWindow? = null
+
+    // Gamepad stick / D-pad as axes: some pads send the d-pad as AXIS_HAT_X/Y generic motion, not as keys.
+    private var hatX = 0f
+    private var hatY = 0f
+    private var stickX = 0f
+    private var stickY = 0f
+    private var stickAt = 0L
+    private var stickDirX = 0f
+    private var stickDirY = 0f
+
+    /** Generic motion (joystick): d-pad hat axes and the left stick, with edge/repeat detection. */
+    fun bigMotion(e: android.view.MotionEvent): Boolean {
+        if (bigOverlay == "off") return false
+        if (e.action != android.view.MotionEvent.ACTION_MOVE) return false
+        val dead = 0.5f
+        val hx = e.getAxisValue(android.view.MotionEvent.AXIS_HAT_X)
+        val hy = e.getAxisValue(android.view.MotionEvent.AXIS_HAT_Y)
+        if (hx != 0f || hy != 0f) android.util.Log.d("HyperDesk", "bigMotion hat=$hx,$hy stick=${e.getAxisValue(6)},${e.getAxisValue(7)}")
+        if (hx != hatX || hy != hatY) {
+            val dx = when { hx > 0.5f -> 1; hx < -0.5f -> -1; else -> 0 }
+            val dy = when { hy > 0.5f -> 1; hy < -0.5f -> -1; else -> 0 }
+            hatX = hx; hatY = hy
+            if (dx != 0 || dy != 0) {
+                bigMoveTo(dx, dy)
+                return true
+            }
+        }
+        val sx = e.getAxisValue(android.view.MotionEvent.AXIS_X)
+        val sy = e.getAxisValue(android.view.MotionEvent.AXIS_Y)
+        val now = android.os.SystemClock.uptimeMillis()
+        val dx = when { sx > dead -> 1f; sx < -dead -> -1f; else -> 0f }
+        val dy = when { sy > dead -> 1f; sy < -dead -> -1f; else -> 0f }
+        if (dx == 0f && dy == 0f) { stickDirX = 0f; stickDirY = 0f; return false }
+        // Edge: new direction fires at once; holding repeats every 180 ms.
+        val changed = dx != stickDirX || dy != stickDirY
+        if (changed || now - stickAt > 180) {
+            stickDirX = dx; stickDirY = dy; stickAt = now
+            bigMoveTo(dx.toInt(), dy.toInt())
+            return true
+        }
+        return true
+    }
+
+    /** Показать лаунчер приставки во весь экран монитора. */
+    fun showBig() {
+        Prefs.bigscreen = true
+        if (fullscreenId != -1) exitFullscreen()
+        hideMenu(); hideQuick(); dismissPopup(); hideTip(); switchCancel()
+        taskbar.hide()
+        bigOverlay = "home"
+        bigCat = "all"; bigZone = "grid"; bigRow = 0; bigCol = 0; bigRailIdx = 0
+        bigWin.show(screen.width(), screen.height(), Gravity.TOP or Gravity.LEFT, 0, 0, keepScreenOn = true)
+        svc.setGamepadMotion(true)
+        toast("Режим приставки · геймпад: A — запуск, X — свитчер, Guide — меню")
+    }
+
+    fun hideBig() {
+        bigOverlay = "off"
+        svc.setGamepadMotion(false)
+        bigWin.hide()
+        closeAddCat()
+        if (fullscreenId == -1) showTaskbar()
+    }
+
+    /** Выйти в обычный рабочий стол HyperDesk. */
+    fun exitBigMode() {
+        Prefs.bigscreen = false
+        hideBig()
+    }
+
+    fun openSettingsOverlay() {
+        bigOverlay = "settings"
+        bigSetRow = 0
+    }
+
+    fun openAddCat() {
+        bigAddText = ""
+        closeAddCat()
+        val w = OverlayWindow(this, focusable = true, onOutside = { closeAddCat() }) { BigAddCat(this) }
+        w.show(dp(420), WindowManager.LayoutParams.WRAP_CONTENT, Gravity.CENTER, 0, 0, keepScreenOn = true)
+        bigCatWin = w
+    }
+
+    fun closeAddCat() {
+        bigCatWin?.hide()
+        bigCatWin = null
+    }
+
+    fun bigAddCatCommit() {
+        if (bigAddText.isBlank()) { toast("Введи название категории"); return }
+        Big.add(bigAddText)
+        bigAddText = ""
+        bigTick++
+        closeAddCat()
+        toast("Категория добавлена — назначай приложения в настройках (Start)")
+    }
+
+    /** Строки сетки приставки: hero «Продолжить» в «Все», дальше по 5 плиток. */
+    fun bigRows(): List<List<BigCell>> {
+        val apps = Apps.all.filter { a ->
+            when (bigCat) {
+                "all" -> true
+                "fav" -> Prefs.favorite(a.pkg)
+                else -> Prefs.category(a.pkg) == bigCat
+            }
+        }
+        val out = ArrayList<List<BigCell>>()
+        val last = Apps.all.firstOrNull { it.pkg == Prefs.lastApp }
+        if (bigCat == "all" && last != null) out.add(listOf(BigCell(last, hero = true)))
+        apps.chunked(5).forEach { out.add(it.map { a -> BigCell(a) }) }
+        return out
+    }
+
+    private fun bigClamp() {
+        val rows = bigRows()
+        if (rows.isEmpty()) { bigRow = 0; bigCol = 0; return }
+        bigRow = bigRow.coerceIn(0, rows.size - 1)
+        bigCol = bigCol.coerceIn(0, rows[bigRow].size - 1)
+    }
+
+    private fun bigMoveTo(dx: Int, dy: Int) {
+        android.util.Log.d("HyperDesk", "bigMoveTo dx=$dx dy=$dy row=$bigRow col=$bigCol zone=$bigZone overlay=$bigOverlay")
+        if (bigOverlay == "appsettings") {
+            if (dy != 0) bigSettingsRow = (bigSettingsRow + dy).coerceIn(0, 2)
+            // ← → меняет значение выбранной строки (влево — назад по кругу, вправо — вперёд).
+            if (dx != 0) bigChangeSetting(bigSettingsRow, dx)
+            return
+        }
+        if (bigOverlay == "settings") {
+            bigSetRow = (bigSetRow + dy).coerceIn(0, (Apps.all.size - 1).coerceAtLeast(0))
+            return
+        }
+        if (bigOverlay == "switcher") {
+            val n = bigSwitcherTasks().size
+            if (n > 0) bigSwIdx = (bigSwIdx + dx + dy + n) % n
+            return
+        }
+        if (bigOverlay == "guide") {
+            bigGuideIdx = (bigGuideIdx + dy + dx + bigGuide().size) % bigGuide().size
+            return
+        }
+        if (bigZone == "rail") {
+            val n = Big.cats().size + 1
+            if (dy != 0) bigRailIdx = (bigRailIdx + dy).coerceIn(0, n - 1)
+            if (dx > 0) { bigZone = "grid"; bigRow = 0; bigCol = 0 }
+            return
+        }
+        val rows = bigRows()
+        if (rows.isEmpty()) return
+        if (dy != 0) {
+            val nr = bigRow + dy
+            if (nr < 0) {
+                bigZone = "rail"
+                bigRailIdx = Big.cats().indexOfFirst { it.id == bigCat }.coerceAtLeast(0)
+                return
+            }
+            bigRow = nr.coerceIn(0, rows.size - 1)
+            bigCol = bigCol.coerceIn(0, rows[bigRow].size - 1)
+            android.util.Log.d("HyperDesk", "bigMoveTo -> row=$bigRow col=$bigCol rows=${rows.size}")
+        } else if (dx != 0) {
+            val nc = bigCol + dx
+            if (nc < 0 && bigCol == 0) {
+                bigZone = "rail"
+                bigRailIdx = Big.cats().indexOfFirst { it.id == bigCat }.coerceAtLeast(0)
+                return
+            }
+            bigCol = nc.coerceIn(0, rows[bigRow].size - 1)
+        }
+    }
+
+    /** Клавиши/геймпад в режиме приставки. true = событие поглощено. */
+    fun bigKey(code: Int, down: Boolean, repeat: Boolean): Boolean {
+        if (bigOverlay == "off") return false
+        if (down && !repeat) android.util.Log.d("HyperDesk", "bigKey code=$code")
+        if (!down || repeat) return false
+        if (code == KeyEvent.KEYCODE_TV_CONTENTS_MENU || code == KeyEvent.KEYCODE_BUTTON_MODE || code == KeyEvent.KEYCODE_MENU) {
+            bigToggleGuide(); return true
+        }
+        when (code) {
+            KeyEvent.KEYCODE_DPAD_UP -> bigMoveTo(0, -1)
+            KeyEvent.KEYCODE_DPAD_DOWN -> bigMoveTo(0, 1)
+            KeyEvent.KEYCODE_DPAD_LEFT -> bigMoveTo(-1, 0)
+            KeyEvent.KEYCODE_DPAD_RIGHT -> bigMoveTo(1, 0)
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_BUTTON_A -> bigConfirm()
+            KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_BUTTON_B -> {
+                if (!bigBack()) exitBigMode()
+            }
+            KeyEvent.KEYCODE_BUTTON_X -> { if (bigOverlay == "switcher") bigOverlay = "home" else bigOpenSwitcher() }
+            KeyEvent.KEYCODE_BUTTON_Y -> { if (bigOverlay == "switcher") bigCloseSwitcherTask() else bigCloseTop() }
+            KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_PAGE_UP -> bigCatStep(-1)
+            KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_PAGE_DOWN -> bigCatStep(1)
+            KeyEvent.KEYCODE_BUTTON_START -> {
+                val id = bigFocusedPkg()
+                if (id != null) bigOpenAppSettings(id)
+            }
+            KeyEvent.KEYCODE_BUTTON_THUMBL, KeyEvent.KEYCODE_BUTTON_THUMBR -> { if (bigOverlay == "settings") openAddCat() }
+            KeyEvent.KEYCODE_M -> exitBigMode()
+            else -> return false
+        }
+        return true
+    }
+
+    fun bigToggleGuide() {
+        bigOverlay = if (bigOverlay == "guide") "home" else "guide"
+        bigGuideIdx = 0
+    }
+
+    fun bigCloseOverlay() {
+        bigOverlay = "home"
+    }
+
+    fun bigRailTap(i: Int) {
+        val cats = Big.cats()
+        bigZone = "rail"; bigRailIdx = i
+        if (i < cats.size) {
+            bigCat = cats[i].id
+            bigRow = 0; bigCol = 0
+        } else openAddCat()
+    }
+
+    fun bigZoneGrid() { bigZone = "grid" }
+
+    fun bigCatStep(d: Int) {
+        val cats = Big.cats()
+        val i = cats.indexOfFirst { it.id == bigCat }.coerceAtLeast(0)
+        bigCat = cats[(i + d + cats.size) % cats.size].id
+        bigRow = 0; bigCol = 0; bigZone = "grid"
+        toast("Категория: " + (cats.firstOrNull { it.id == bigCat }?.name ?: bigCat))
+    }
+
+    fun bigFocusedPkg(): String? {
+        if (bigOverlay == "settings") return Apps.all.getOrNull(bigSetRow)?.pkg
+        if (bigOverlay == "appsettings") return bigSettingsFor
+        if (bigOverlay == "switcher") return bigSwitcherTasks().getOrNull(bigSwIdx)?.pkg
+        val rows = bigRows()
+        val r = rows.getOrNull(bigRow) ?: return null
+        return r.getOrNull(bigCol)?.app?.pkg
+    }
+
+    fun bigConfirm() {
+        when (bigOverlay) {
+            "settings" -> Apps.all.getOrNull(bigSetRow)?.let { bigOpenAppSettings(it.pkg) }
+            "appsettings" -> bigChangeSetting(bigSettingsRow, 1)
+            "switcher" -> bigSwitchCommit()
+            "guide" -> bigGuide()[bigGuideIdx.coerceIn(0, bigGuide().size - 1)].second()
+            else -> {
+                if (bigZone == "rail") { bigRailTap(bigRailIdx); return }
+                val id = bigFocusedPkg() ?: return
+                bigLaunch(id)
+            }
+        }
+    }
+
+    /** true = обработано внутри приставки. */
+    fun bigBack(): Boolean {
+        when (bigOverlay) {
+            "settings", "appsettings", "switcher", "guide" -> { bigOverlay = "home"; return true }
+            else -> {
+                if (bigZone == "rail" && bigCat != "all") { bigCat = "all"; bigRow = 0; bigCol = 0; bigZone = "grid"; return true }
+                if (bigZone == "rail") { bigZone = "grid"; return true }
+            }
+        }
+        return false
+    }
+
+    /** Выход из лаунчера по кнопке «Пуск» / Meta. */
+    fun bigHome() {
+        if (bigActive) hideBig() else showBig()
+    }
+
+    fun bigOpenSwitcher() {
+        val list = bigSwitcherTasks()
+        if (list.isEmpty()) { toast("Нет запущенных приложений"); return }
+        bigSwIdx = list.size - 1
+        bigOverlay = "switcher"
+    }
+
+    fun bigSwitcherTasks(): List<Task> =
+        tasks.filter { it.visible && it.id !in minimized && it.pkg != svc.packageName }.sortedBy { zOrder.indexOf(it.id) }
+
+    fun bigSwitchCommit() {
+        val t = bigSwitcherTasks().getOrNull(bigSwIdx) ?: return
+        bigOverlay = "home"
+        svc.setGamepadMotion(false)
+        bigWin.hide()
+        showTaskbar()
+        activate(t)
+    }
+
+    fun bigCloseSwitcherTask() {
+        val t = bigSwitcherTasks().getOrNull(bigSwIdx) ?: return
+        close(t)
+        val n = bigSwitcherTasks().size
+        if (n == 0) bigOverlay = "home" else bigSwIdx = bigSwIdx.coerceIn(0, n - 1)
+        toast("Закрыто: " + (Apps.get(ctx, t.pkg)?.label ?: t.pkg))
+    }
+
+    fun bigCloseTop() {
+        val id = bigFocusedPkg() ?: return
+        closeApp(id)
+        toast("Закрыто: " + (Apps.get(ctx, id)?.label ?: id))
+    }
+
+    fun bigOpenAppSettings(pkg: String) {
+        bigSettingsFor = pkg
+        bigSettingsRow = 0
+        bigOverlay = "appsettings"
+    }
+
+    fun bigChangeSetting(idx: Int, dir: Int) {
+        bigTick++
+        android.util.Log.d("HyperDesk", "bigChangeSetting idx=$idx dir=$dir pkg=$bigSettingsFor")
+        val pkg = bigSettingsFor
+        when (idx) {
+            0 -> {
+                val cur = Prefs.launchMode(pkg)
+                val i = Big.launchCodes.indexOf(cur).coerceAtLeast(0)
+                val next = Big.launchCodes[(i + dir + Big.launchCodes.size) % Big.launchCodes.size]
+                Prefs.setLaunchMode(pkg, next)
+                if (next != "fs" && next != "soft") tasks.any { it.pkg == pkg && isFullscreen(it.id) }?.let { if (it) exitFullscreen() }
+                toast("Режим запуска: " + Big.modeName(next))
+            }
+            1 -> {
+                val cats = Big.cats().filter { it.id != "all" && it.id != "fav" }
+                val cur = cats.indexOfFirst { it.id == Prefs.category(pkg) }
+                val next = cats[(cur + dir + cats.size) % cats.size].id
+                Prefs.setCategory(pkg, next)
+                toast("Категория: " + cats.first { it.id == next }.name)
+            }
+            2 -> {
+                Prefs.setFavorite(pkg, !Prefs.favorite(pkg))
+                toast(if (Prefs.favorite(pkg)) "Добавлено в избранное" else "Убрано из избранного")
+            }
+        }
+    }
+
+    /** Пункты меню Guide: (подпись, действие). */
+    fun bigGuide(): List<Pair<String, () -> Unit>> = listOf(
+        "🔄 " + (if (Prefs.bigscreen) "Переключить на Desktop" else "Переключить на BigScreen") to { exitBigMode() },
+        "🗂 Приложения" to { bigOverlay = "home"; bigOpenSwitcher() },
+        "⚙ Настройки приложений…" to { bigOverlay = "settings"; bigSetRow = 0 },
+        "🎮 Настройки геймпада" to { bigOverlay = "home"; toast("Геймпад: GameSir Nova Lite 2 · профиль Xbox") },
+        "🔊 Звук и HDMI" to { bigOverlay = "home"; toast("HDMI: звук на TV, вывод на монитор") },
+        "⏻ Выйти из режима приставки" to { exitBigMode() },
+    )
+
+    /** Запуск из приставки: приложение уходит вперёд, лаунчер освобождает экран. */
+    fun bigLaunch(pkg: String) {
+        Prefs.lastApp = pkg
+        bigLeftAt = android.os.SystemClock.uptimeMillis()
+        launch(pkg)
+        bigOverlay = "off"
+        svc.setGamepadMotion(false)
+        bigWin.hide()
+    }
+
+    /** When the launcher last handed the screen to an app (avoids bouncing back during a launch). */
+    private var bigLeftAt = 0L
+
     fun toast(text: String) {
         toastText = text
         toastWin.show(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 0, barH + dp(28))
@@ -489,7 +908,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         hideQuick()
         // Let the panel disappear before the capture.
         ui.postDelayed({
-            ShellClient.request("shot", captureId) { path -> toast(if (path != null) "Screenshot saved to Pictures/Screenshots" else "Screenshot failed") }
+            ShellClient.request("shot", captureId) { path -> toast(if (path != null) "Скриншот сохранён в Pictures/Screenshots" else "Не удалось сделать скриншот") }
         }, 250)
     }
 
@@ -509,30 +928,30 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         val t = tasks.firstOrNull { it.pkg == e.pkg }
         val items = ArrayList<MenuItem>()
         if (t != null && helper) {
-            items += MenuItem(if (isMaximized(t.bounds)) "Restore size" else "Maximize") { toggleMaximize(t) }
-            items += MenuItem("Snap left") { snap(t, true) }
-            items += MenuItem("Snap right") { snap(t, false) }
-            items += MenuItem(if (isMinimized(t)) "Show" else "Minimize") { if (isMinimized(t)) activate(t) else minimize(t) }
-            items += MenuItem("New window") { newWindow(e.pkg) }
-            items += MenuItem("Move to phone screen") { moveToPhone(t) }
+            items += MenuItem(if (isMaximized(t.bounds)) "Восстановить размер" else "Развернуть") { toggleMaximize(t) }
+            items += MenuItem("Прикрепить слева") { snap(t, true) }
+            items += MenuItem("Прикрепить справа") { snap(t, false) }
+            items += MenuItem(if (isMinimized(t)) "Показать" else "Свернуть") { if (isMinimized(t)) activate(t) else minimize(t) }
+            items += MenuItem("Новое окно") { newWindow(e.pkg) }
+            items += MenuItem("Перенести на экран телефона") { moveToPhone(t) }
         } else if (t == null) {
-            items += MenuItem("Open") { launch(e.pkg) }
+            items += MenuItem("Открыть") { launch(e.pkg) }
         }
-        items += MenuItem(if (e.pinned) "Unpin from taskbar" else "Pin to taskbar") { togglePin(e.pkg) }
-        if (t != null && helper) items += MenuItem("Close", danger = true) { close(t) }
+        items += MenuItem(if (e.pinned) "Открепить от панели задач" else "Закрепить на панели задач") { togglePin(e.pkg) }
+        if (t != null && helper) items += MenuItem("Закрыть", danger = true) { close(t) }
         return items
     }
 
     /** Right-click on a title bar: the window's own menu, with every snap layout. */
     fun showWindowMenu(x: Int, y: Int, t: Task) {
         val items = ArrayList<MenuItem>()
-        items += MenuItem(if (isMaximized(t.bounds)) "Restore size" else "Maximize") { toggleMaximize(t) }
-        items += MenuItem("Full screen") { toggleFullscreen(t) }
-        items += MenuItem("Minimize") { minimize(t) }
+        items += MenuItem(if (isMaximized(t.bounds)) "Восстановить размер" else "Развернуть") { toggleMaximize(t) }
+        items += MenuItem("Полный экран") { toggleFullscreen(t) }
+        items += MenuItem("Свернуть") { minimize(t) }
         for ((name, r) in layouts()) items += MenuItem(name) { rememberNormal(t, t.bounds); place(t, r) }
-        items += MenuItem("New window") { newWindow(t.pkg) }
-        items += MenuItem("Move to phone screen") { moveToPhone(t) }
-        items += MenuItem("Close", danger = true) { close(t) }
+        items += MenuItem("Новое окно") { newWindow(t.pkg) }
+        items += MenuItem("Перенести на экран телефона") { moveToPhone(t) }
+        items += MenuItem("Закрыть", danger = true) { close(t) }
         dismissPopup()
         hideTip()
         val w = OverlayWindow(this, focusable = false, onOutside = { dismissPopup() }) { PopupContent(items) { dismissPopup() } }
@@ -559,7 +978,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         try {
             svc.startActivity(intent, opts.toBundle().apply { putInt("android.activity.windowingMode", MODE_WINDOW) })
         } catch (e: Exception) {
-            toast("Nothing on the phone can open that")
+            toast("На телефоне нечем это открыть")
         }
         svc.scheduleRefresh(150)
     }
@@ -567,6 +986,9 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     fun isMinimized(t: Task) = t.id in minimized
 
     // ---- state ----
+
+    /** True when the BigScreen launcher should be on screen (and the taskbar hidden). */
+    val bigActive get() = bigOverlay != "off"
 
     fun refresh() {
         ShellClient.tasks(id) { list ->
@@ -601,7 +1023,40 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
                 }
                 tasks = mine.sortedBy { order.indexOf(it.id) }
                 tasks.forEach(::adopt)
+                // Apps on the full-screen list take the monitor over as soon as their window shows up.
+                if (pendingFullscreen.isNotEmpty() && helper) {
+                    tasks.firstOrNull { it.pkg in pendingFullscreen && it.visible && it.id !in minimized }?.let { t ->
+                        pendingFullscreen.remove(t.pkg)
+                        if (t.id != fullscreenId) enterFullscreen(t)
+                    }
+                }
+                // Soft full screen does the same without touching the phone's navigation bar.
+                if (pendingSoftFullscreen.isNotEmpty() && helper) {
+                    tasks.firstOrNull { it.pkg in pendingSoftFullscreen && it.visible && it.id !in minimized }?.let { t ->
+                        pendingSoftFullscreen.remove(t.pkg)
+                        if (t.id != fullscreenId) enterFullscreen(t, soft = true)
+                    }
+                }
+                // Apps on the maximize list open maximized (work area, taskbar visible).
+                if (pendingMaximize.isNotEmpty() && helper) {
+                    tasks.firstOrNull { it.pkg in pendingMaximize && it.visible && it.id !in minimized }?.let { t ->
+                        pendingMaximize.remove(t.pkg)
+                        if (!isMaximized(t.bounds)) toggleMaximize(t)
+                    }
+                }
             }
+            // A window came to the front (launched from outside): the launcher gets out of its way.
+            if (bigOverlay == "home" && tasks.any { it.visible && it.id !in minimized && it.pkg != svc.packageName }) {
+                bigOverlay = "off"
+                svc.setGamepadMotion(false)
+                bigWin.hide()
+                showTaskbar()
+            }
+            // Everything closed while docked in console mode: back to the launcher.
+            if (!bigActive && Prefs.bigscreen && helper && bigOverlay == "off" &&
+                android.os.SystemClock.uptimeMillis() - bigLeftAt > 3000 &&
+                tasks.none { it.visible && it.id !in minimized && it.pkg != svc.packageName && it.pkg != "com.miui.home" }
+            ) showBig()
             decor.update(
                 tasks.filter { it.visible && it.id !in minimized && it.bounds.top < screen.height() }
                     .sortedBy { zOrder.indexOf(it.id) },
@@ -702,9 +1157,9 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     /** Named snap layouts across the width of the work area. */
     private fun layouts(): List<Pair<String, Rect>> = listOf(
-        "Left half" to leftHalf(), "Right half" to rightHalf(),
-        "Left third" to frac(0f, 1 / 3f), "Middle third" to frac(1 / 3f, 2 / 3f), "Right third" to frac(2 / 3f, 1f),
-        "Left two thirds" to frac(0f, 2 / 3f), "Right two thirds" to frac(1 / 3f, 1f),
+        "Левая половина" to leftHalf(), "Правая половина" to rightHalf(),
+        "Левая треть" to frac(0f, 1 / 3f), "Средняя треть" to frac(1 / 3f, 2 / 3f), "Правая треть" to frac(2 / 3f, 1f),
+        "Левые две трети" to frac(0f, 2 / 3f), "Правые две трети" to frac(1 / 3f, 1f),
     )
 
     /** True for maximized and snapped rectangles, which are states rather than sizes worth remembering. */
@@ -753,7 +1208,18 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     fun launch(pkg: String) {
         hideMenu()
-        tasks.firstOrNull { it.pkg == pkg }?.let { activate(it); return }
+        tasks.firstOrNull { it.pkg == pkg }?.let { t ->
+            activate(t)
+            // Bringing a listed app forward takes the monitor over too, not just its first launch.
+            if (helper) {
+                when (Prefs.launchMode(pkg)) {
+                    "fs" -> if (t.id != fullscreenId) enterFullscreen(t)
+                    "soft" -> if (t.id != fullscreenId) enterFullscreen(t, soft = true)
+                    "max" -> if (!isMaximized(t.bounds)) toggleMaximize(t)
+                }
+            }
+            return
+        }
         val intent = ctx.packageManager.getLaunchIntentForPackage(pkg) ?: return
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val opts = ActivityOptions.makeBasic()
@@ -763,6 +1229,11 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             // Ask for multi-window mode up front so the window does not flash in Xiaomi's phone-shaped frame first.
             val bundle = opts.toBundle().apply { putInt("android.activity.windowingMode", MODE_WINDOW) }
             svc.startActivity(intent, bundle)
+            when (Prefs.launchMode(pkg)) {
+                "fs" -> pendingFullscreen.add(pkg)
+                "soft" -> pendingSoftFullscreen.add(pkg)
+                "max" -> pendingMaximize.add(pkg)
+            }
         } catch (e: Exception) {
             android.util.Log.w("HyperDesk", "launch $pkg failed", e)
         }

@@ -263,7 +263,7 @@ fun TaskbarContent(desk: Desk) {
         Spacer(Modifier.weight(1f))
         if (!desk.helper) {
             Box(Modifier.clip(RoundedCornerShape(8.dp)).background(C.accent.copy(alpha = 0.2f)).padding(horizontal = 10.dp, vertical = 5.dp)) {
-                Label("Helper offline — window controls disabled", 12.sp, C.accent, FontWeight.Medium)
+                Label("Помощник не в сети — управление окнами отключено", 12.sp, C.accent, FontWeight.Medium)
             }
             Spacer(Modifier.width(8.dp))
         }
@@ -397,7 +397,7 @@ fun StartMenuContent(desk: Desk) {
             Glyph(Icon.Search, C.dim, 16.dp)
             Spacer(Modifier.width(12.dp))
             Box(Modifier.weight(1f)) {
-                if (q.isEmpty()) Label("Search apps, settings and the web, or type a sum", 15.sp, C.dim)
+                if (q.isEmpty()) Label("Поиск приложений, настроек и веба или введите сумму", 15.sp, C.dim)
                 BasicTextField(
                     q, { q = it }, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true,
                     textStyle = TextStyle(color = C.text, fontSize = 15.sp), cursorBrush = SolidColor(C.accent),
@@ -419,10 +419,10 @@ fun StartMenuContent(desk: Desk) {
                 }
             }
         }
-        Label(if (q.isBlank()) "All apps" else "Apps", 12.sp, C.dim, FontWeight.Medium, Modifier.padding(start = 6.dp, bottom = 6.dp))
+        Label(if (q.isBlank()) "Все приложения" else "Приложения", 12.sp, C.dim, FontWeight.Medium, Modifier.padding(start = 6.dp, bottom = 6.dp))
         if (filtered.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Label(if (apps.isEmpty()) "Loading apps…" else "No apps match \"$q\"", 13.sp, C.dim)
+                Label(if (apps.isEmpty()) "Загрузка приложений…" else "Нет приложений по запросу «$q»", 13.sp, C.dim)
             }
         } else {
             LazyVerticalGrid(GridCells.Fixed(5), Modifier.weight(1f).fillMaxWidth()) {
@@ -442,15 +442,15 @@ fun StartMenuContent(desk: Desk) {
         }
         Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Pill("HyperDesk settings") {
+            Pill("Настройки HyperDesk") {
                 desk.hideMenu()
                 desk.launch(desk.ctx.packageName)
             }
             if (desk.helper) {
-                Pill(if (desk.panelOff) "Turn phone screen on" else "Turn phone screen off") { desk.setPanel(desk.panelOff) }
+                Pill(if (desk.panelOff) "Включить экран телефона" else "Выключить экран телефона") { desk.setPanel(desk.panelOff) }
             }
             Spacer(Modifier.weight(1f))
-            Label("Right-click an app to pin it", 11.sp, C.dim)
+            Label("Правый клик по приложению — закрепить", 11.sp, C.dim)
         }
     }
     }
@@ -537,7 +537,7 @@ fun FullscreenEdge(desk: Desk) {
 
 @Composable
 fun FullscreenPill(desk: Desk) {
-    Appear(TransformOrigin(0.5f, 0f)) { Pill("Exit full screen", accent = true) { desk.exitFullscreen() } }
+    Appear(TransformOrigin(0.5f, 0f)) { Pill("Выйти из полноэкранного режима", accent = true) { desk.exitFullscreen() } }
 }
 
 // ---------------------------------------------------------------- toast and tooltip
@@ -662,8 +662,8 @@ fun QuickPanelContent(desk: Desk) {
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Tile(Modifier.weight(1f), Icon.Phone, "Phone screen", !desk.panelOff) { desk.setPanel(desk.panelOff) }
-                    Tile(Modifier.weight(1f), Icon.Camera, "Screenshot", false) { desk.screenshot() }
+                    Tile(Modifier.weight(1f), Icon.Phone, "Экран телефона", !desk.panelOff) { desk.setPanel(desk.panelOff) }
+                    Tile(Modifier.weight(1f), Icon.Camera, "Скриншот", false) { desk.screenshot() }
                 }
             }
 
@@ -693,13 +693,13 @@ fun QuickPanelContent(desk: Desk) {
             if (notifs.isNotEmpty()) {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.field).padding(6.dp)) {
                     Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Label("Notifications", 12.sp, C.dim, FontWeight.Medium, Modifier.weight(1f))
+                        Label("Уведомления", 12.sp, C.dim, FontWeight.Medium, Modifier.weight(1f))
                         HoverBox(Modifier.height(26.dp), radius = 8.dp, onClick = { Notifs.clear() }) {
-                            Label("Clear all", 12.sp, C.dim, modifier = Modifier.padding(horizontal = 8.dp))
+                            Label("Очистить все", 12.sp, C.dim, modifier = Modifier.padding(horizontal = 8.dp))
                         }
                     }
                     notifs.take(4).forEach { n -> key(n.key) { NotifRow(desk, n) } }
-                    if (notifs.size > 4) Label("+${notifs.size - 4} more on the phone", 11.sp, C.dim, modifier = Modifier.padding(start = 12.dp, bottom = 6.dp, top = 2.dp))
+                    if (notifs.size > 4) Label("+${notifs.size - 4} ещё на телефоне", 11.sp, C.dim, modifier = Modifier.padding(start = 12.dp, bottom = 6.dp, top = 2.dp))
                 }
             }
 
@@ -708,11 +708,11 @@ fun QuickPanelContent(desk: Desk) {
                     Row(Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Glyph(Icon.Gear, C.dim, 16.dp)
                         Spacer(Modifier.width(8.dp))
-                        Label("HyperDesk settings", 13.sp, C.text)
+                        Label("Настройки HyperDesk", 13.sp, C.text)
                     }
                 }
                 Spacer(Modifier.weight(1f))
-                if (!desk.helper) Label("Helper offline", 12.sp, C.accent)
+                if (!desk.helper) Label("Помощник не в сети", 12.sp, C.accent)
             }
         }
     }

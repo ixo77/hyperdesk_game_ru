@@ -1,6 +1,7 @@
 package dev.hyperdesk
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
@@ -53,7 +54,43 @@ class DeskService : AccessibilityService(), DisplayManager.DisplayListener {
             addDataScheme("package")
         })
         ShellClient.onConnected.add(onHelper)
+        motionOn = false
         syncDisplays()
+        if (desk?.bigActive == true) setGamepadMotion(true)
+    }
+
+    private var motionOn = false
+
+    /**
+     * Request gamepad axes (d-pad as AXIS_HAT_X/Y, sticks) for the BigScreen launcher. While requested, the
+     * system stops delivering these motion events to apps (see AccessibilityService.onMotionEvent docs), so
+     * this is switched on only while the launcher is on screen and off the moment it hands over to an app.
+     */
+    fun setGamepadMotion(on: Boolean) {
+        if (motionOn == on) return
+        try {
+            val si = serviceInfo ?: AccessibilityServiceInfo()
+            si.motionEventSources = if (on) android.view.InputDevice.SOURCE_GAMEPAD or android.view.InputDevice.SOURCE_JOYSTICK else 0
+            si.flags = if (on) si.flags or AccessibilityServiceInfo.FLAG_SEND_MOTION_EVENTS
+                       else si.flags and AccessibilityServiceInfo.FLAG_SEND_MOTION_EVENTS.inv()
+            serviceInfo = si
+            motionOn = on
+            android.util.Log.d("HyperDesk", "motionEventSources on=$on flags=${si.flags} sources=${si.motionEventSources}")
+        } catch (e: Exception) {
+            android.util.Log.w("HyperDesk", "motionEventSources: $e")
+        }
+    }
+
+    /** Gamepad axes (d-pad as HAT, left stick) — routed to the BigScreen launcher. */
+    private var motionLogAt = 0L
+    override fun onMotionEvent(event: android.view.MotionEvent) {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - motionLogAt > 250) {
+            motionLogAt = now
+            android.util.Log.d("HyperDesk", "svcMotion action=${event.action} src=${event.source} hat=${event.getAxisValue(android.view.MotionEvent.AXIS_HAT_X)},${event.getAxisValue(android.view.MotionEvent.AXIS_HAT_Y)} x=${event.getAxisValue(android.view.MotionEvent.AXIS_X)} y=${event.getAxisValue(android.view.MotionEvent.AXIS_Y)} big=${desk?.bigActive}")
+        }
+        val d = desk ?: return
+        if (d.bigActive) d.bigMotion(event)
     }
 
     override fun onDestroy() {
@@ -173,6 +210,9 @@ class DeskService : AccessibilityService(), DisplayManager.DisplayListener {
         val d = desk ?: return false
         val down = event.action == KeyEvent.ACTION_DOWN
         val code = event.keyCode
+        val repeat = event.repeatCount > 0
+        // Режим приставки: геймпад и клавиатура управляют лаунчером.
+        if (d.bigActive && d.bigKey(code, down, repeat)) return true
         if (code == KeyEvent.KEYCODE_META_LEFT || code == KeyEvent.KEYCODE_META_RIGHT) {
             if (down) {
                 if (event.repeatCount == 0) metaAlone = true

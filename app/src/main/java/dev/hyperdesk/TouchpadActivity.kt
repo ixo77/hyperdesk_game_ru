@@ -128,10 +128,10 @@ class TouchpadActivity : Activity() {
             return b
         }
         // Hold these for a drag or a held right button, like the buttons under a laptop touchpad.
-        button("Left", 2f, onTouch = { down -> ShellClient.pointer(Pointer.BUTTON, BTN_LEFT, if (down) 1 else 0) })
-        button("Right", 2f, onTouch = { down -> ShellClient.pointer(Pointer.BUTTON, BTN_RIGHT, if (down) 1 else 0) })
-        button("Keyboard", 1.6f, onClick = ::toggleKeyboard)
-        button("Dim", 1f, onClick = { dim = !dim; applyDim() })
+        button("ЛКМ", 2f, onTouch = { down -> ShellClient.pointer(Pointer.BUTTON, BTN_LEFT, if (down) 1 else 0) })
+        button("ПКМ", 2f, onTouch = { down -> ShellClient.pointer(Pointer.BUTTON, BTN_RIGHT, if (down) 1 else 0) })
+        button("Клавиатура", 1.6f, onClick = ::toggleKeyboard)
+        button("Затемнение", 1f, onClick = { dim = !dim; applyDim() })
         root.addView(buttons)
 
         // Off-screen text field that only exists to bring up the phone's keyboard and catch what is typed.
@@ -199,11 +199,11 @@ class TouchpadActivity : Activity() {
         if (wantKeyboard) { wantKeyboard = false; setKeyboard(true) }
         val d = desk()
         when {
-            d == null -> status?.text = "Connect a monitor to use the phone as a touchpad."
-            !ShellClient.connected -> status?.text = "The window helper is not running. Start it in HyperDesk settings."
+            d == null -> status?.text = "Подключите монитор, чтобы использовать телефон как тачпад."
+            !ShellClient.connected -> status?.text = "Помощник окон не запущен. Запустите его в настройках HyperDesk."
             else -> {
-                status?.text = "Touchpad\n\nTap to click · double-tap and hold to drag\nTwo fingers to scroll · two-finger tap to right-click"
-                ShellClient.request("pointer_start", d.id) { r -> if (r == null) status?.text = "Could not create the virtual mouse." }
+                status?.text = "Тачпад\n\nОдиночное касание — клик · двойное касание с удержанием — перетаскивание\nДва пальца — прокрутка · тап двумя пальцами — правый клик"
+                ShellClient.request("pointer_start", d.id) { r -> if (r == null) status?.text = "Не удалось создать виртуальную мышь." }
             }
         }
     }

@@ -13,6 +13,7 @@ object Prefs {
         if (!::sp.isInitialized) {
             sp = ctx.applicationContext.getSharedPreferences("hyperdesk", Context.MODE_PRIVATE)
             files = ctx.applicationContext.filesDir
+            migrateLaunchModes()
             C.load()
         }
     }
@@ -98,6 +99,39 @@ object Prefs {
     fun maximized(pkg: String) = sp.getBoolean("m:$pkg", false)
     fun setMaximized(pkg: String, v: Boolean) { if (maximized(pkg) != v) sp.edit().putBoolean("m:$pkg", v).apply() }
 
+    /**
+     * Launch mode per app: "" = normal window, "max" = maximized (work area, taskbar visible),
+     * "fs" = exclusive full screen, "soft" = soft full screen: the whole monitor, but the phone's
+     * navigation bar is left alone (games and other fragile apps survive that).
+     */
+    fun launchMode(pkg: String): String = sp.getString("lm:$pkg", null) ?: ""
+
+    fun setLaunchMode(pkg: String, mode: String) {
+        if (launchMode(pkg) != mode) sp.edit().putString("lm:$pkg", mode).apply()
+    }
+
+    /** Every app with a non-default launch mode, for the settings list. */
+    fun launchModes(): Map<String, String> {
+        val out = HashMap<String, String>()
+        for ((k, v) in sp.all) {
+            if (k.startsWith("lm:") && v is String && v.isNotEmpty()) out[k.removePrefix("lm:")] = v
+        }
+        return out
+    }
+
+    fun fullscreen(pkg: String) = launchMode(pkg) == "fs"
+    fun maximize(pkg: String) = launchMode(pkg) == "max"
+    fun softFullscreen(pkg: String) = launchMode(pkg) == "soft"
+
+    /** Earlier builds kept two comma-separated lists; fold them into the per-app mode once. */
+    private fun migrateLaunchModes() {
+        if (sp.getBoolean("lmDone", false)) return
+        val edit = sp.edit()
+        (sp.getString("fspkgs", null) ?: "").split(',').filter { it.isNotEmpty() }.forEach { edit.putString("lm:$it", "fs") }
+        (sp.getString("maxpkgs", null) ?: "").split(',').filter { it.isNotEmpty() }.forEach { edit.putString("lm:$it", "max") }
+        edit.remove("fspkgs").remove("maxpkgs").putBoolean("lmDone", true).apply()
+    }
+
     /** -1 = the user's own photo (stored as wallpaper.jpg), otherwise a built-in preset. */
     var wallpaper: Int
         get() = sp.getInt("wallpaper", 0)
@@ -106,4 +140,33 @@ object Prefs {
     fun bounds(pkg: String): Rect? = sp.getString("b3:$pkg", null)?.let(Rect::unflattenFromString)
 
     fun saveBounds(pkg: String, r: Rect) = sp.edit().putString("b3:$pkg", r.flattenToString()).apply()
+
+    // ---- режим приставки (BigScreen) ----
+
+    /** Режим приставки: полноэкранный лаунчер с сеткой приложений вместо панели задач. */
+    var bigscreen: Boolean
+        get() = sp.getBoolean("bigscreen", false)
+        set(v) = sp.edit().putBoolean("bigscreen", v).apply()
+
+    /** Категория приложения в режиме приставки ("" = только «Все»). */
+    fun category(pkg: String): String = sp.getString("cat:$pkg", "") ?: ""
+    fun setCategory(pkg: String, cat: String) {
+        if (cat.isEmpty()) sp.edit().remove("cat:$pkg").apply() else sp.edit().putString("cat:$pkg", cat).apply()
+    }
+
+    /** Приложение в избранном (плитка в категории «Избранное»). */
+    fun favorite(pkg: String): Boolean = sp.getBoolean("fav:$pkg", false)
+    fun setFavorite(pkg: String, v: Boolean) {
+        if (v) sp.edit().putBoolean("fav:$pkg", true).apply() else sp.edit().remove("fav:$pkg").apply()
+    }
+
+    /** Последнее запущенное приложение — плитка «Продолжить». */
+    var lastApp: String
+        get() = sp.getString("lastApp", "") ?: ""
+        set(v) = sp.edit().putString("lastApp", v).apply()
+
+    /** Пользовательские категории приставки: id:Название,id:Название… */
+    var bigCats: String
+        get() = sp.getString("bigCats", "") ?: ""
+        set(v) = sp.edit().putString("bigCats", v).apply()
 }

@@ -20,6 +20,8 @@ class OverlayWindow(
     private val focusable: Boolean,
     private val onOutside: (() -> Unit)? = null,
     private val touchable: Boolean = true,
+    private val motion: ((MotionEvent) -> Boolean)? = null,
+    private val keys: ((Int, Boolean, Boolean) -> Boolean)? = null,
     private val content: @Composable () -> Unit,
 ) {
     private class Owner : LifecycleOwner, SavedStateRegistryOwner {
@@ -46,6 +48,14 @@ class OverlayWindow(
         if (onOutside != null) {
             v.setOnTouchListener { _, e ->
                 if (e.action == MotionEvent.ACTION_OUTSIDE) { onOutside.invoke(); true } else false
+            }
+        }
+        if (motion != null) {
+            v.setOnGenericMotionListener { _, e -> motion.invoke(e) }
+        }
+        if (keys != null) {
+            v.setOnKeyListener { _, code, e ->
+                keys.invoke(code, e.action == android.view.KeyEvent.ACTION_DOWN, e.repeatCount > 0)
             }
         }
         var flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
