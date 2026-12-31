@@ -1,14 +1,13 @@
-# HyperDesk — русская версия (форк `3ig/hyperdesk`)
+# HyperDesk — форк `3ig/hyperdesk`
 
 ## 🇷🇺 Что нового в этой версии (относительно upstream)
 
 Форк `ixo77/hyperdesk_game_ru` — это upstream `3ig/hyperdesk` 0.1.1 плюс локальные доработки:
 
-- **Переключатель языка RU ⇄ EN** в шапке настроек и руководства по настройке (`Prefs.lang`, `Str.s(EN, RU)`). По умолчанию — русский. Перевод полный: все пользовательские строки (настройки, гайд, рабочий стол, BigScreen, тачпад), логика-синхронизация по статусам работает в обоих языках.
-- **Русский перевод интерфейса** — все ~260 строк UI (настройки, гайд по сопряжению, меню окон, уведомления, поиск), включая синхронизацию по тексту (`«Нет сопряжения»`, `«Не удалось сопрячься»`).
-- **«Режим запуска приложений»** (`lm:<pkg>`): обычное окно / «Развёрнутое» (рабочая область) / «Полный экран» / «Мягкий полный экран» (без трогания навигации телефона — для игр). Автомиграция со старых списков `fspkgs`/`maxpkgs`. Применяется при запуске и при возврате уже открытого окна.
-- **Режим приставки (BigScreen)**: полноэкранный лаунчер вместо рабочего стола — сетка приложений, категории (`cat:<pkg>`), избранное (`fav:<pkg>`), «Продолжить» (`lastApp`), настройки приложений, свитчер. Управление с геймпада GameSir Nova Lite 2: D-pad через `onMotionEvent` (`FLAG_SEND_MOTION_EVENTS`), A — запуск, B — назад, X — свитчер, Y — закрыть, LB/RB — категории, Start — настройки, Guide — меню.
-- Проверено на Xiaomi 14 (HyperOS): «Полный экран» уничтожает GL-поверхность игр (MonoGame/SDL краш), для игр безопасен «Развёрнутый» режим.
+- **Режим приставки (BigScreen)** — полноэкранный лаунчер вместо рабочего стола: сетка приложений, категории (`cat:<pkg>`), избранное (`fav:<pkg>`), «Продолжить» (`lastApp`), настройки приложений и свитчер. Управление с геймпада GameSir Nova Lite 2: D-pad через `onMotionEvent` (`FLAG_SEND_MOTION_EVENTS`), A — запуск, B — назад, X — свитчер, Y — закрыть, LB/RB — категории, Start — настройки, Guide — меню.
+- **Режим запуска приложений** (`lm:<pkg>`) — обычное окно / «Развёрнутое» / «Полный экран» / «Мягкий полный экран» (без трогания навигации телефона — для игр). Автомиграция со старых `fspkgs`/`maxpkgs`, применяется при запуске и при возврате открытого окна.
+- **Проверено на Xiaomi 14 (HyperOS)**: «Полный экран» уничтожает GL-поверхность игр (MonoGame/SDL краш) — для игр безопасен «Развёрнутый» режим.
+- **Русский интерфейс** с переключателем языка RU/EN (по умолчанию — русский).
 
 Сборки: debug-APK `0.1.20-dev` (см. `build.bat`). Установка: debug-подпись ≠ release — сначала удалить установленный HyperDesk, затем пере-сопряжение.
 
@@ -16,11 +15,10 @@
 
 ## What's new in this fork (vs upstream `3ig/hyperdesk` 0.1.1)
 
-- **RU ⇄ EN language switch** in the settings header and setup guide (`Prefs.lang`, `Str.s(EN, RU)`). Default: Russian. Full translation of all user-facing strings (settings, setup guide, desktop, BigScreen, touchpad), including status-text sync in both languages.
-- **Russian UI translation** of all ~260 strings.
-- **Per-app launch modes** (`lm:<pkg>`): normal window / maximized (work area) / full screen / soft full screen (phone navigation untouched — for games). Auto-migrated from legacy `fspkgs`/`maxpkgs`.
-- **Console mode (BigScreen)**: full-screen launcher instead of the desktop — app grid, categories (`cat:<pkg>`), favorites (`fav:<pkg>`), “Continue” (`lastApp`), app settings, switcher. Gamepad control (GameSir Nova Lite 2): D-pad via `onMotionEvent` (`FLAG_SEND_MOTION_EVENTS`), A launch, B back, X switcher, Y close, LB/RB categories, Start settings, Guide menu.
-- Verified on Xiaomi 14 (HyperOS): full screen destroys game GL surfaces (MonoGame/SDL crash); games must use maximized.
+- **Console mode (BigScreen)** — full-screen launcher instead of the desktop: app grid, categories (`cat:<pkg>`), favorites (`fav:<pkg>`), “Continue” (`lastApp`), app settings, switcher. Gamepad control (GameSir Nova Lite 2): D-pad via `onMotionEvent` (`FLAG_SEND_MOTION_EVENTS`), A launch, B back, X switcher, Y close, LB/RB categories, Start settings, Guide menu.
+- **Per-app launch modes** (`lm:<pkg>`) — normal window / maximized / full screen / soft full screen (phone navigation untouched — for games). Auto-migrated from legacy `fspkgs`/`maxpkgs`, applied on launch and on bringing forward an open window.
+- **Verified on Xiaomi 14 (HyperOS)**: full screen destroys game GL surfaces (MonoGame/SDL crash) — games must use maximized.
+- **Russian UI** with RU/EN language switch (default: Russian).
 
 ---
 
